@@ -6,7 +6,7 @@ audited.
 
 | Source | What | Access | Terms checked | Status |
 |---|---|---|---|---|
-| CPCB station readings (via OpenCity / data.gov.in / OpenAQ) | Ashok Vihar PM2.5 and related pollutants | OpenCity CSV + OpenAQ API export | no | 2024–25 OpenCity and Feb 2025–Nov 2026 OpenAQ ingested; 2025 overlap is available, but the source seam and clock convention remain unvalidated; legacy AQI-like file excluded from the PM2.5 target |
+| CPCB station readings (via OpenCity / data.gov.in / OpenAQ) | Ashok Vihar PM2.5 and related pollutants | OpenCity CSV + OpenAQ API export | no | 2024–25 OpenCity and Feb 2025–Nov 2026 OpenAQ ingested; overlap supports a shared IST hour convention with zero shift, but the hourly values are not identical; legacy AQI-like file excluded from the PM2.5 target |
 | Weather (Open-Meteo Archive API) | Hourly temperature, humidity, wind, rain, and pressure | Open-Meteo Archive API | YES | Ingested and audited (see below) |
 | NASA FIRMS | Active-fire detections (Punjab/Haryana box) | Free MAP_KEY | no | not started |
 
@@ -132,15 +132,15 @@ file is plausible, not verified from both files' contents.
   MP-Xylene, and VWS are entirely null.
 - New-file timestamps carry a `+0000` suffix, but the mean solar-radiation
   profile peaks at 12:00 on the stored clock and at 18:00 after literal
-  UTC-to-IST conversion. Treat this as an unresolved timezone-label/clock
-  conflict; do not shift timestamps until the export convention is confirmed.
+  UTC-to-IST conversion. Treat the stored digits as IST wall time and ignore
+  the suffix; the 2025 OpenAQ overlap supports the same hour convention with
+  zero overall shift.
 - PM2.5 changes on the stored clock mostly at :00 (12,764 transitions) and
   also at :45 (3,011), with some at :15 and :30. There is no single established
   update minute or availability-time rule.
 - Do not concatenate the older AQI-like series with the newer PM2.5
-  concentration series. Confirm the old measure, station continuity, and time
-  convention first. The OpenAQ audit follows below; the source seam remains
-  unvalidated.
+  concentration series. Its measure and station identity remain unverified.
+  The newer OpenCity PM2.5 and OpenAQ records have a documented overlap below.
 
 ## OpenAQ: Ashok Vihar (2025–2026)
 
@@ -198,12 +198,22 @@ are in µg/m³.
 - **Units:** This is raw concentration data, not a calculated CPCB AQI. OpenAQ
   gas values in ppb cannot be compared directly with OpenCity gas columns in
   µg/m³; any conversion must be explicit.
-- **Seam:** The 2025 OpenAQ file now overlaps the 2024–2025 OpenCity record,
-  replacing the earlier January-only pull. This makes an overlap check
-  possible, but no like-for-like hourly seam result is documented yet.
-  OpenCity's `+0000` timestamp label still conflicts with its solar-radiation
-  profile. Keep the seam unvalidated until timestamps are aligned using
-  confirmed clock semantics and the overlap is audited.
+- **Seam and clock:** On 2025-02-19 01:00 through 2025-12-31 23:00 IST, the
+  overlap has 7,068 paired hourly PM2.5 values. Zero-hour shift gives the
+  lowest overall MAE (5.783 µg/m³; 9.04% of the paired OpenAQ median of
+  64 µg/m³), correlation 0.991, and bias OpenCity − OpenAQ of −0.357 µg/m³.
+  Zero shift is best in 10 of 11 months; November's −1 h shift improves MAE
+  by only 0.14 µg/m³ over zero. Treat both series as sharing the IST hour
+  convention and apply no shift. The readings are close, not identical: only
+  32.046% of paired values are within 1 µg/m³.
+- **Training-source rule:** Prefer OpenAQ location 8917 from its first PM2.5
+  observation onward, and use OpenCity only for earlier history. Do not count
+  both observations during the overlap or fill OpenAQ outages from OpenCity;
+  preserve missing hours and a source indicator.
+- **Refresh plan:** A daily GitHub Actions fetch is proposed, not implemented.
+  First make the merge idempotent and choose persistent storage for data
+  because Actions runners are ephemeral and raw Parquet is not committed.
+  Store API credentials as repository secrets, never in the workflow or data.
 
 ## Other source conventions
 
