@@ -171,10 +171,11 @@ def to_hourly(
     A row stamped ``t`` may be used by a forecast issued at ``t`` and later, so
     every column is stamped with the moment its hour is complete:
 
-    * ``pm25``, ``pm10``: the file repeats one hourly value on four rows. The value
-      for the hour that *starts* at H is the first non-null row in [H, H+1h),
-      stamped H+1h. If the overlap check against OpenAQ finds a constant offset,
-      pass it as ``pm_shift_hours`` (positive moves values later).
+    * ``pm25``, ``pm10``: mean of the 15-minute values in (t-1h, t], stamped at
+      ``t``. The OpenCity–OpenAQ overlap audit found this interval agrees better
+      with OpenAQ's hourly periods than selecting the first quarter-hour value.
+      Pass ``pm_shift_hours`` only when a validated source-specific offset is
+      required; a positive value moves the output timestamps later.
     * everything else (weather, gases): mean of the previous hour, i.e. rows in
       (t-1h, t], stamped t, and NaN unless at least ``min_rows`` of the 4 rows exist.
     """
@@ -183,8 +184,11 @@ def to_hourly(
 
     pieces = []
     if pm_cols:
-        pm = frame[pm_cols].resample("h").first()          # label = hour start
-        pm.index = pm.index + pd.Timedelta(hours=1 + pm_shift_hours)
+        pm_groups = frame[pm_cols].resample("h", closed="right", label="right")
+        pm = pm_groups.mean()
+        pm = pm.where(pm_groups.count() >= min_rows)
+        if pm_shift_hours:
+            pm.index = pm.index + pd.Timedelta(hours=pm_shift_hours)
         pieces.append(pm)
     if other_cols:
         grouped = frame[other_cols].resample("h", closed="right", label="right")

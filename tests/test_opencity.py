@@ -17,11 +17,29 @@ def make_frame(hours=6):
 
 def test_pm25_is_stamped_at_the_end_of_its_hour():
     hourly = to_hourly(make_frame())
-    # the hour that started at 00:00 held 100; a forecast at 01:00 may use it
-    assert hourly.loc["2025-01-01 01:00", "pm25"] == 100.0
-    assert hourly.loc["2025-01-01 02:00", "pm25"] == 101.0
+    # the hour ending at 01:00 contains the 00:15, 00:30, 00:45 and 01:00 rows
+    assert hourly.loc["2025-01-01 01:00", "pm25"] == pytest.approx(100.25)
+    assert hourly.loc["2025-01-01 02:00", "pm25"] == pytest.approx(101.25)
     # nothing is available before the first hour is complete
     assert hourly.index.min() == pd.Timestamp("2025-01-01 01:00")
+
+
+def test_pm25_uses_the_mean_of_the_previous_hour():
+    frame = make_frame(hours=2)
+    frame.loc["2025-01-01 00:15":"2025-01-01 00:45", "pm25"] = [10, 20, 30]
+
+    hourly = to_hourly(frame)
+
+    assert hourly.loc["2025-01-01 01:00", "pm25"] == pytest.approx(40.25)
+
+
+def test_pm25_requires_enough_rows_in_the_hour():
+    frame = make_frame(hours=2)
+    frame.loc["2025-01-01 00:30":"2025-01-01 00:45", "pm25"] = np.nan
+
+    hourly = to_hourly(frame, min_rows=3)
+
+    assert np.isnan(hourly.loc["2025-01-01 01:00", "pm25"])
 
 
 def test_weather_is_the_mean_of_the_previous_hour_only():
@@ -47,11 +65,10 @@ def test_pm_shift_moves_values_later():
 def test_no_value_is_stamped_before_its_hour_is_complete():
     frame = make_frame()
     hourly = to_hourly(frame)
-    # PM2.5 stamped t came from the hour that started at t - 1h: its first row is
-    # at t - 1h, so every value must equal 100 + (hours elapsed before t)
-    for stamp, value in hourly["pm25"].dropna().items():
-        hours_elapsed = int((stamp - frame.index.min()) / pd.Timedelta(hours=1))
-        assert value == 100.0 + hours_elapsed - 1
+    expected = frame[["pm25"]].resample("h", closed="right", label="right").mean()
+    expected_count = frame[["pm25"]].resample("h", closed="right", label="right").count()
+    expected = expected.where(expected_count >= 3).loc[hourly.index]
+    pd.testing.assert_series_equal(hourly["pm25"], expected["pm25"], check_names=False)
 
 
 def test_hourly_index_is_continuous_after_a_gap():
