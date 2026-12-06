@@ -201,4 +201,5 @@ In short:
 | AT, RH, WS (m/s), WD, RF, SR, BP | on-site CPCB station, OpenCity 2024–25 files | to be audited; check units per file |
 | boundary_layer_height, dew point, cloud cover, shortwave radiation | Open-Meteo (archive or forecast) | availability **unchecked** (open item O2) |
 | ventilation coefficient (wind × boundary-layer height) | derived | blocked until boundary-layer height is available; 10 m wind only approximates the layer-mean wind |
-| archived weather forecasts | Open-Meteo historical-forecast / single-run archives | to check (open item O3) |
+| archived weather forecasts | Open-Meteo historical-forecast / Single Runs archives | check availability and lead-time semantics first (open item O3) |
+| CAMS PM2.5 forecasts | CAMS forecast API | forward logging needed; archive reaches only about 92 days back |
