@@ -6,7 +6,7 @@ audited.
 
 | Source | What | Access | Terms checked | Status |
 |---|---|---|---|---|
-| CPCB station readings (via OpenCity / data.gov.in / OpenAQ) | Ashok Vihar PM2.5 and related pollutants | OpenCity CSV + OpenAQ API export | no | 2024–25 OpenCity and Feb 2025–Nov 2026 OpenAQ ingested; overlap supports a shared IST hour convention with zero shift, but the hourly values are not identical; legacy AQI-like file excluded from the PM2.5 target |
+| CPCB station readings (via OpenCity / data.gov.in / OpenAQ) | Ashok Vihar PM2.5 and related pollutants | OpenCity CSV + OpenAQ API export | no | OpenCity/OpenAQ comparison closed as diagnostic; OpenAQ location 8917 PM2.5 is the sole candidate training source; historical OpenAQ coverage must pass a year-by-year quality gate before preprocessing or modeling |
 | Weather (Open-Meteo Archive API) | Hourly temperature, humidity, wind, rain, and pressure | Open-Meteo Archive API | YES | Ingested and audited (see below) |
 | NASA FIRMS | Active-fire detections (Punjab/Haryana box) | Free MAP_KEY | no | not started |
 
@@ -81,7 +81,7 @@ on their terms page before publishing).
 |---|---|
 | O1 | Re-fetch with a pinned reanalysis model and check whether the Nov-2024 wind shift disappears. The planned final test season (autumn–winter 2025–26) lies entirely after the break. |
 | O2 | Check whether `boundary_layer_height` and dew point can be requested from the archive. |
-| O3 | Start logging weather-forecast snapshots now; archived forecasts cannot be recovered later. |
+| O3 | Check Open-Meteo's historical-forecast and Single Runs archives and their lead-time semantics before deciding whether weather forecast snapshots are needed. Forward-log CAMS PM2.5 forecasts because the archive reaches only about 92 days back. |
 | O4 | Re-run the audit notebook after O1 and update D6. |
 
 ### Known limits
@@ -150,6 +150,7 @@ Raw files:
 - `raw/OpenAq/ashok_vihar_hourly_2025.meta.json` — request, location, sensor, and unit metadata.
 - `raw/OpenAq/ashok_vihar_hourly_2026.parquet` — hourly observations requested for 2026-01-01 through 2026-11-16.
 - `raw/OpenAq/ashok_vihar_hourly_2026.meta.json` — request, location, sensor, and unit metadata.
+- `raw/OpenAq/ashok_vihar_sensor_26032_pm25_probe_2020-12_to_2021-02.parquet` — bounded historical-sensor probe; `*.meta.json` sidecar records fetch metadata. These ignored raw files must be present locally to rerun that probe.
 
 Both pulls were made on **2026-11-16** within 5 km of Ashok Vihar, using local
 dates in `Asia/Kolkata`. `LOCATION_IDS=(8917,)` filtered the observation files
@@ -198,22 +199,55 @@ are in µg/m³.
 - **Units:** This is raw concentration data, not a calculated CPCB AQI. OpenAQ
   gas values in ppb cannot be compared directly with OpenCity gas columns in
   µg/m³; any conversion must be explicit.
-- **Seam and clock:** On 2025-02-19 01:00 through 2025-12-31 23:00 IST, the
-  overlap has 7,068 paired hourly PM2.5 values. Zero-hour shift gives the
-  lowest overall MAE (5.783 µg/m³; 9.04% of the paired OpenAQ median of
-  64 µg/m³), correlation 0.991, and bias OpenCity − OpenAQ of −0.357 µg/m³.
-  Zero shift is best in 10 of 11 months; November's −1 h shift improves MAE
-  by only 0.14 µg/m³ over zero. Treat both series as sharing the IST hour
-  convention and apply no shift. The readings are close, not identical: only
-  32.046% of paired values are within 1 µg/m³.
+- **Clock diagnostic:** On 2025-02-19 01:00 through 2025-12-31 23:00 IST, the
+  first-row comparison has 7,068 paired hours. Zero-hour shift gives MAE
+  5.783 µg/m³, correlation 0.991, bias OpenCity − OpenAQ of −0.357 µg/m³,
+  and 32.046% within 1 µg/m³. Zero shift wins in 10 of 11 months; the
+  November −1 h candidate improves MAE by only 0.14 µg/m³. This supports a
+  shared IST clock, not the first-row aggregation rule.
+- **Aggregation candidate:** the best complete four-row OpenCity mean starts
+  at H+15 min (rows H+15 through H+60) and is matched to the OpenAQ hour
+  beginning at H. It is best in all 11 months; across 6,941 paired hours its
+  MAE is 0.625 µg/m³, bias is −0.054 µg/m³, correlation is 1.000, and
+  89.814% are within 1 µg/m³. This is empirical alignment evidence, not
+  publisher documentation or proof that the feeds are interchangeable.
 - **Training-source rule:** Prefer OpenAQ location 8917 from its first PM2.5
-  observation onward, and use OpenCity only for earlier history. Do not count
-  both observations during the overlap or fill OpenAQ outages from OpenCity;
-  preserve missing hours and a source indicator.
-- **Refresh plan:** A daily GitHub Actions fetch is proposed, not implemented.
-  First make the merge idempotent and choose persistent storage for data
-  because Actions runners are ephemeral and raw Parquet is not committed.
-  Store API credentials as repository secrets, never in the workflow or data.
+  observation onward because it is the live feed and preserves train-serve
+  consistency. The OpenCity seam findings are retained as diagnostics only:
+  do not use OpenCity to extend the OpenAQ training series or fill its outages.
+  Preserve OpenAQ sensor identity and missing hours. Reopen source selection
+  only if the historical OpenAQ quality gate shows insufficient usable data.
+- **Historical sensor probe:** a bounded pull for OpenAQ sensor 26032
+  (2020-12-01 through 2021-02-28) returned 762 PM2.5 rows over 2,160
+  requested hours (35.28%), with a 20-day-18-hour longest gap. Its timestamps
+  start at :30, and comparison against the older AQI-like matrix produced
+  inconsistent best lags (Pearson −2 h, rank correlation −1 h). Do not use it
+  as training data yet; investigate source continuity, sensor changes, the
+  COVID-era regime, and the broader 2018–2022 period first.
+- **Refresh plan:** fetch historical OpenAQ periods locally in year-sized
+  requests and keep the raw partitions and metadata; a year partition does
+  not imply complete coverage. After the historical quality gate, maintain
+  the accepted training set with a local idempotent loader. The later
+  Phase 6 daily GitHub Action can fetch a rolling 7–14-day OpenAQ window, make
+  a forecast, and write only a small forecast log to a separate data branch;
+  persistent raw serving storage is unnecessary. Keep API credentials in
+  repository secrets, never in workflow files or data.
+
+The scope shift and proposed quality gate are described in the
+[OpenAQ-first data intake proposal](../docs/proposals/openaq-first-data-intake.md).
+
+### Provisional training-row eligibility
+
+Starting rules in `config/settings.yaml` (measure before treating as final):
+
+- The target at `t + h` must be present.
+- A valid PM2.5 reading must be no more than 3 hours old at issue time `t`.
+- At least 75% of the trailing 24 hours and 50% of the trailing 72 hours must
+  have valid PM2.5 observations.
+- Keep missingness indicators for lag/rolling features; never fill from the
+  future.
+- Report row exclusions per rule and cumulatively, including around the
+  61-hour (2025) and 242-hour (2026) gaps.
 
 ## Other source conventions
 
