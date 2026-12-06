@@ -1,0 +1,13 @@
+forecast:
+  horizons_hours: [24, 48, 72]
+
+training_eligibility:
+  status: provisional
+  target_required_at_horizon: true
+  history_window_endpoint: issue_time_inclusive
+  max_hours_since_latest_pm25: 3
+  minimum_observation_fraction:
+    trailing_24_hours: 0.75
+    trailing_72_hours: 0.50
+  missing_lag_or_rolling_values: retain_with_missingness_indicator
+  fill_from_future: false
