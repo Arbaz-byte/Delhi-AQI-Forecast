@@ -6,7 +6,7 @@ audited.
 
 | Source | What | Access | Terms checked | Status |
 |---|---|---|---|---|
-| CPCB station readings (via OpenCity / data.gov.in / OpenAQ) | Ashok Vihar PM2.5 and related pollutants | OpenCity CSV + OpenAQ API export | no | OpenCity/OpenAQ comparison closed as diagnostic; OpenAQ location 8917 PM2.5 is the sole candidate training source; historical OpenAQ coverage must pass a year-by-year quality gate before preprocessing or modeling |
+| CPCB station readings (via OpenAQ and XKDR) | Ashok Vihar PM2.5 and related pollutants | OpenAQ API + XKDR API | no | OpenCity is closed as a diagnostic. OpenAQ location 8917 and XKDR site 1420 are separate ingested sources; Notebook 03 will audit and choose the eligible source/period before forecasting |
 | Weather (Open-Meteo Archive API) | Hourly temperature, humidity, wind, rain, and pressure | Open-Meteo Archive API | YES | Ingested and audited (see below) |
 | NASA FIRMS | Active-fire detections (Punjab/Haryana box) | Free MAP_KEY | no | not started |
 
@@ -233,8 +233,11 @@ are in µg/m³.
   persistent raw serving storage is unnecessary. Keep API credentials in
   repository secrets, never in workflow files or data.
 
-The scope shift and proposed quality gate are described in the
-[OpenAQ-first data intake proposal](../docs/proposals/openaq-first-data-intake.md).
+As of 7 December 2026, OpenCity is closed and is retained only as a
+cross-source diagnostic. The next source-selection work is the independent
+OpenAQ/XKDR audit in
+[`docs/proposals/Data_ingestion.md`](../docs/proposals/Data_ingestion.md),
+which is implemented by Notebook 03.
 
 ### Provisional training-row eligibility
 
