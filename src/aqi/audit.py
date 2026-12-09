@@ -545,3 +545,385 @@ def plot_wind_rose(ax, table: pd.DataFrame, title: str = "") -> None:
     ax.set_xticks(angles)
     ax.set_xticklabels(COMPASS_16, fontsize=8)
     ax.set_title(title, pad=14)
+
+
+# --------------------------------------------------------------------------
+# Shared-source audit helpers (OpenAQ + XKDR)
+# --------------------------------------------------------------------------
+
+def duplicate_summary(df: pd.DataFrame, subset: Sequence[str]) -> pd.DataFrame:
+    """Summarise duplicate observation keys without removing source rows.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Canonical observations from either provider.
+    subset : sequence of str
+        Key columns, for example sensor_id, timestamp and parameter.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One-row summary with row_count, unique_key_count,
+        duplicate_row_count and duplicate_row_pct. Duplicate rows follow
+        pandas duplicated(keep="first") semantics.
+    """
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError("df must be a pandas DataFrame")
+    missing = [c for c in subset if c not in df.columns]
+    if missing:
+        raise ValueError(f"Missing required columns: {missing}")
+    if not subset:
+        raise ValueError("subset must contain at least one key column")
+    dup = int(df.duplicated(subset=list(subset), keep="first").sum())
+    total = len(df)
+    return pd.DataFrame([{
+        "row_count": total, "unique_key_count": total - dup,
+        "duplicate_row_count": dup,
+        "duplicate_row_pct": dup / total * 100 if total else 0.0,
+    }])
+
+
+def timestamp_diagnostics(df: pd.DataFrame, timestamp_col: str = "timestamp") -> pd.DataFrame:
+    """Inspect timestamp validity, ordering, timezone representation and offsets.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Canonical observations from either provider.
+    timestamp_col : str, default="timestamp"
+        Column containing source observation timestamps.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One-row diagnostic table with valid/invalid counts, first/last
+        timestamps, monotonic ordering, timezone representation and observed
+        minute-of-hour values. Original values are not modified.
+
+    Notes
+    -----
+    Does not infer whether naive timestamps mean UTC or IST. That meaning
+    must be established from provider metadata/documentation.
+    """
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError("df must be a pandas DataFrame")
+    if timestamp_col not in df.columns:
+        raise ValueError(f"Missing required column: {timestamp_col}")
+    parsed = pd.to_datetime(df[timestamp_col], errors="coerce", format="mixed")
+    valid = parsed.dropna()
+    if len(valid):
+        timezone = str(valid.dt.tz) if valid.dt.tz is not None else "naive"
+        first, last = valid.min(), valid.max()
+        minutes = ",".join(map(str, sorted(set(valid.dt.minute))))
+        monotonic = bool(valid.is_monotonic_increasing)
+    else:
+        timezone, first, last, minutes, monotonic = None, pd.NaT, pd.NaT, "", True
+    return pd.DataFrame([{
+        "row_count": len(df), "valid_timestamp_count": len(valid),
+        "invalid_timestamp_count": int(parsed.isna().sum()),
+        "first_timestamp": first, "last_timestamp": last,
+        "is_monotonic_increasing": monotonic, "timezone": timezone,
+        "minute_of_hour": minutes,
+    }])
+
+
+def measurement_diagnostics(df: pd.DataFrame, value_columns: Sequence[str]) -> pd.DataFrame:
+    """Audit numeric validity and distribution of pollutant measurements.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Canonical observations from either provider.
+    value_columns : sequence of str
+        Measurement columns, normally pm25 and pm10.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per measurement with null, non-numeric, non-finite and
+        negative counts; valid numeric count; minimum, quartiles, median,
+        mean and maximum. The input is never modified.
+
+    Notes
+    -----
+    Negative values are flagged for review, not automatically declared
+    invalid. Measurement limits depend on pollutant and unit.
+    """
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError("df must be a pandas DataFrame")
+    missing = [c for c in value_columns if c not in df.columns]
+    if missing:
+        raise ValueError(f"Missing required columns: {missing}")
+    rows = []
+    for col in value_columns:
+        original = df[col]
+        numeric = pd.to_numeric(original, errors="coerce")
+        nonnumeric = int((original.notna() & numeric.isna()).sum())
+        nonnull = numeric.dropna()
+        finite_mask = np.isfinite(nonnull.to_numpy(dtype=float))
+        values = nonnull[finite_mask]
+        rows.append({
+            "column": col, "row_count": len(df),
+            "null_count": int(original.isna().sum()),
+            "non_numeric_count": nonnumeric,
+            "non_finite_count": int((~finite_mask).sum()),
+            "negative_count": int((values < 0).sum()),
+            "valid_numeric_count": len(values),
+            "min": values.min() if len(values) else np.nan,
+            "q25": values.quantile(.25) if len(values) else np.nan,
+            "median": values.median() if len(values) else np.nan,
+            "mean": values.mean() if len(values) else np.nan,
+            "q75": values.quantile(.75) if len(values) else np.nan,
+            "max": values.max() if len(values) else np.nan,
+        })
+    return pd.DataFrame(rows)
+
+
+def gap_runs(timestamps, expected_interval: str | pd.Timedelta = "1h") -> pd.Series:
+    """Count missing expected intervals between consecutive unique timestamps.
+
+    Parameters
+    ----------
+    timestamps : iterable of datetime-like
+        Observation timestamps; invalid and duplicate values are ignored.
+    expected_interval : str or pandas.Timedelta, default="1h"
+        Expected sampling cadence.
+
+    Returns
+    -------
+    pandas.Series
+        Missing interval counts indexed by the timestamp at the end of each
+        gap. Gaps with no missing expected intervals are omitted.
+
+    Raises
+    ------
+    ValueError
+        If expected_interval is zero or negative.
+    """
+    interval = pd.Timedelta(expected_interval)
+    if interval <= pd.Timedelta(0):
+        raise ValueError("expected_interval must be positive")
+    idx = pd.DatetimeIndex(pd.to_datetime(list(timestamps), errors="coerce", format="mixed"))
+    idx = idx[~idx.isna()].sort_values().drop_duplicates()
+    if len(idx) < 2:
+        return pd.Series(dtype="int64", name="missing_intervals")
+    steps = idx.to_series().diff().dropna()
+    missing = (steps / interval - 1).round().astype("int64")
+    result = missing[missing > 0]
+    result.name = "missing_intervals"
+    return result
+
+
+def gap_summary(timestamps, expected_interval: str | pd.Timedelta = "1h") -> pd.DataFrame:
+    """Summarise gap count, total missing intervals and longest gap.
+
+    Parameters
+    ----------
+    timestamps : iterable of datetime-like
+        Observation timestamps.
+    expected_interval : str or pandas.Timedelta, default="1h"
+        Expected sampling cadence.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One-row summary with gap_count, total_missing_intervals,
+        longest_gap_intervals and counts of gaps exceeding 24 and 168 intervals.
+    """
+    gaps = gap_runs(timestamps, expected_interval)
+    return pd.DataFrame([{
+        "gap_count": len(gaps),
+        "total_missing_intervals": int(gaps.sum()) if len(gaps) else 0,
+        "longest_gap_intervals": int(gaps.max()) if len(gaps) else 0,
+        "gaps_over_24_intervals": int((gaps > 24).sum()),
+        "gaps_over_168_intervals": int((gaps > 168).sum()),
+    }])
+
+
+def _filter_to_cutoff(timestamps: pd.Series, cutoff):
+    """Apply an inclusive cutoff; date-only strings include the complete date."""
+    if cutoff is None:
+        return timestamps, None
+    cut = pd.Timestamp(cutoff)
+    if isinstance(cutoff, str) and len(cutoff.strip()) <= 10:
+        cut += pd.Timedelta(days=1) - pd.Timedelta(nanoseconds=1)
+    tz = getattr(timestamps.dt, "tz", None)
+    if tz is not None and cut.tzinfo is None:
+        cut = cut.tz_localize(tz)
+    elif tz is None and cut.tzinfo is not None:
+        cut = cut.tz_localize(None)
+    return timestamps[timestamps <= cut], cut
+
+
+def coverage_by_year(
+    df: pd.DataFrame,
+    timestamp_col: str = "timestamp",
+    group_cols: Sequence[str] = (),
+    cutoff: str | pd.Timestamp | None = None,
+    expected_interval: str | pd.Timedelta = "1h",
+) -> pd.DataFrame:
+    """Calculate calendar-year and active-span coverage per optional grouping.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Canonical observations from either provider.
+    timestamp_col : str, default="timestamp"
+        Timestamp column with consistently interpreted timezone semantics.
+    group_cols : sequence of str, default=()
+        Optional dimensions such as parameter and sensor_id.
+    cutoff : str or pandas.Timestamp, optional
+        Inclusive audit cutoff; date-only strings include the entire date.
+    expected_interval : str or pandas.Timedelta, default="1h"
+        Expected observation cadence.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per group/year with unique count, first/last timestamps,
+        calendar coverage, active-span coverage, longest internal gap and
+        number of gaps longer than 24 expected intervals.
+
+    Notes
+    -----
+    Coverage is descriptive and does not prove a provider was obligated to
+    report every interval. No rows are inserted and no values are imputed.
+    """
+    required = [timestamp_col, *group_cols]
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError("df must be a pandas DataFrame")
+    missing = [c for c in required if c not in df.columns]
+    if missing:
+        raise ValueError(f"Missing required columns: {missing}")
+    interval = pd.Timedelta(expected_interval)
+    if interval <= pd.Timedelta(0):
+        raise ValueError("expected_interval must be positive")
+
+    work = df[required].copy()
+    work["_audit_timestamp"] = pd.to_datetime(
+        work[timestamp_col], errors="coerce", format="mixed"
+    )
+    work = work.dropna(subset=["_audit_timestamp"])
+    filtered, cut = _filter_to_cutoff(work["_audit_timestamp"], cutoff)
+    work = work.loc[filtered.index].copy()
+    work["_audit_timestamp"] = filtered
+
+    columns = [
+        *group_cols, "year", "observation_count", "first_timestamp",
+        "last_timestamp", "calendar_hours", "coverage_pct",
+        "active_span_hours", "active_span_coverage_pct",
+        "longest_gap_hours", "gaps_over_24h",
+    ]
+    if work.empty:
+        return pd.DataFrame(columns=columns)
+
+    grouped = work.groupby(list(group_cols), dropna=False, sort=True) if group_cols else [((), work)]
+    rows = []
+    for keys, group in grouped:
+        if not isinstance(keys, tuple):
+            keys = (keys,)
+        times = pd.DatetimeIndex(group["_audit_timestamp"].drop_duplicates().sort_values())
+        for year in sorted(set(times.year)):
+            yt = times[times.year == year]
+            start = pd.Timestamp(year=int(year), month=1, day=1)
+            end = pd.Timestamp(year=int(year), month=12, day=31, hour=23)
+            if yt.tz is not None:
+                start, end = start.tz_localize(yt.tz), end.tz_localize(yt.tz)
+            if cut is not None and cut < end:
+                end = cut.floor("h")
+            calendar_hours = int((end - start) / interval) + 1
+            active_hours = int((yt.max() - yt.min()) / interval) + 1
+            gaps = gap_runs(yt, interval)
+            row = dict(zip(group_cols, keys))
+            row.update({
+                "year": int(year), "observation_count": len(yt),
+                "first_timestamp": yt.min(), "last_timestamp": yt.max(),
+                "calendar_hours": calendar_hours,
+                "coverage_pct": len(yt) / calendar_hours * 100 if calendar_hours > 0 else np.nan,
+                "active_span_hours": active_hours,
+                "active_span_coverage_pct": len(yt) / active_hours * 100 if active_hours > 0 else np.nan,
+                "longest_gap_hours": int(gaps.max()) if len(gaps) else 0,
+                "gaps_over_24h": int((gaps > 24).sum()),
+            })
+            rows.append(row)
+    return pd.DataFrame(rows, columns=columns)
+
+
+def coverage_by_month(
+    df: pd.DataFrame,
+    timestamp_col: str = "timestamp",
+    group_cols: Sequence[str] = (),
+    cutoff: str | pd.Timestamp | None = None,
+    expected_interval: str | pd.Timedelta = "1h",
+) -> pd.DataFrame:
+    """Calculate calendar-month observation coverage per optional grouping.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Canonical observations from either provider.
+    timestamp_col : str, default="timestamp"
+        Timestamp column with consistently interpreted timezone semantics.
+    group_cols : sequence of str, default=()
+        Optional dimensions such as parameter and sensor_id.
+    cutoff : str or pandas.Timestamp, optional
+        Inclusive audit cutoff; date-only strings include the entire date.
+    expected_interval : str or pandas.Timedelta, default="1h"
+        Expected observation cadence.
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per group/year/month with unique observation count,
+        expected calendar intervals and coverage percentage.
+    """
+    required = [timestamp_col, *group_cols]
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError("df must be a pandas DataFrame")
+    missing = [c for c in required if c not in df.columns]
+    if missing:
+        raise ValueError(f"Missing required columns: {missing}")
+    interval = pd.Timedelta(expected_interval)
+    if interval <= pd.Timedelta(0):
+        raise ValueError("expected_interval must be positive")
+
+    work = df[required].copy()
+    work["_audit_timestamp"] = pd.to_datetime(
+        work[timestamp_col], errors="coerce", format="mixed"
+    )
+    work = work.dropna(subset=["_audit_timestamp"])
+    filtered, cut = _filter_to_cutoff(work["_audit_timestamp"], cutoff)
+    work = work.loc[filtered.index].copy()
+    work["_audit_timestamp"] = filtered
+
+    columns = [*group_cols, "year", "month", "observation_count", "expected_hours", "coverage_pct"]
+    if work.empty:
+        return pd.DataFrame(columns=columns)
+
+    work["_year"] = work["_audit_timestamp"].dt.year
+    work["_month"] = work["_audit_timestamp"].dt.month
+    rows = []
+    grouping = [*group_cols, "_year", "_month"]
+    for keys, group in work.groupby(grouping, dropna=False, sort=True):
+        if not isinstance(keys, tuple):
+            keys = (keys,)
+        group_values = keys[:len(group_cols)]
+        year, month = keys[len(group_cols):]
+        start = pd.Timestamp(int(year), int(month), 1)
+        end = start + pd.offsets.MonthBegin(1) - interval
+        tz = getattr(group["_audit_timestamp"].dt, "tz", None)
+        if tz is not None:
+            start, end = start.tz_localize(tz), end.tz_localize(tz)
+        if cut is not None and cut < end:
+            end = cut.floor("h")
+        expected = int((end - start) / interval) + 1
+        count = int(group["_audit_timestamp"].nunique())
+        row = dict(zip(group_cols, group_values))
+        row.update({
+            "year": int(year), "month": int(month), "observation_count": count,
+            "expected_hours": expected,
+            "coverage_pct": count / expected * 100 if expected > 0 else np.nan,
+        })
+        rows.append(row)
+    return pd.DataFrame(rows, columns=columns)

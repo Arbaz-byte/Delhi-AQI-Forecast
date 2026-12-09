@@ -5,9 +5,15 @@ data-loading, validation, calendar, wind, and time-series diagnostic behavior
 without relying on project datasets or network access.
 """
 
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'src'))
 
 from aqi import audit
 
@@ -214,3 +220,162 @@ def test_find_level_shift_locates_synthetic_mean_change():
     assert change_time == index[30]
     assert before == pytest.approx(10.0)
     assert after == pytest.approx(20.0)
+
+
+
+# --------------------------------------------------------------------------
+# Shared-source audit tests (canonical OpenAQ/XKDR-shaped data)
+# --------------------------------------------------------------------------
+
+def shared_source_frame():
+    """Return synthetic canonical pollutant observations with one hourly gap."""
+    return pd.DataFrame({
+        "timestamp": pd.to_datetime([
+            "2025-01-01 00:00", "2025-01-01 01:00",
+            "2025-01-01 03:00", "2025-01-01 04:00",
+        ]),
+        "parameter": ["PM2.5"] * 4,
+        "sensor_id": ["sensor-1"] * 4,
+        "pm25": [10.0, 20.0, 30.0, 40.0],
+        "pm10": [20.0, 40.0, 60.0, 80.0],
+    })
+
+
+def test_duplicate_summary_counts_duplicate_observation_key():
+    frame = shared_source_frame()
+    frame.loc[3, "timestamp"] = frame.loc[2, "timestamp"]
+    row = audit.duplicate_summary(
+        frame, ["sensor_id", "timestamp", "parameter"]
+    ).iloc[0]
+    assert row.row_count == 4
+    assert row.unique_key_count == 3
+    assert row.duplicate_row_count == 1
+
+
+def test_duplicate_summary_rejects_empty_key():
+    with pytest.raises(ValueError, match="at least one"):
+        audit.duplicate_summary(shared_source_frame(), [])
+
+
+def test_timestamp_diagnostics_reports_invalid_and_minute_offset():
+    frame = shared_source_frame()
+    frame["timestamp"] = frame["timestamp"].astype(object)
+    frame.loc[0, "timestamp"] = "not-a-timestamp"
+    frame.loc[1, "timestamp"] = "2025-01-01 01:30"
+    row = audit.timestamp_diagnostics(frame).iloc[0]
+    assert row.valid_timestamp_count == 3
+    assert row.invalid_timestamp_count == 1
+    assert row.minute_of_hour == "0,30"
+
+
+def test_timestamp_diagnostics_does_not_mutate_input():
+    frame = shared_source_frame()
+    before = frame.copy(deep=True)
+    audit.timestamp_diagnostics(frame)
+    pd.testing.assert_frame_equal(frame, before)
+
+
+def test_measurement_diagnostics_flags_invalid_numeric_values():
+    frame = pd.DataFrame({"pm25": [10, -2, "bad", np.inf, np.nan, 20]})
+    row = audit.measurement_diagnostics(frame, ["pm25"]).iloc[0]
+    assert row.null_count == 1
+    assert row.non_numeric_count == 1
+    assert row.non_finite_count == 1
+    assert row.negative_count == 1
+    assert row.valid_numeric_count == 3
+    assert row["min"] == -2
+    assert row["max"] == 20
+
+
+def test_gap_runs_counts_missing_hour_intervals():
+    timestamps = pd.to_datetime([
+        "2025-01-01 00:00", "2025-01-01 01:00",
+        "2025-01-01 04:00", "2025-01-01 06:00",
+    ])
+    assert audit.gap_runs(timestamps).tolist() == [2, 1]
+
+
+def test_gap_summary_reports_total_and_longest_gap():
+    timestamps = pd.to_datetime([
+        "2025-01-01 00:00", "2025-01-01 01:00",
+        "2025-01-02 04:00", "2025-01-02 06:00",
+    ])
+    row = audit.gap_summary(timestamps).iloc[0]
+    assert row.gap_count == 2
+    assert row.total_missing_intervals == 27
+    assert row.longest_gap_intervals == 26
+    assert row.gaps_over_24_intervals == 1
+
+
+def test_coverage_by_year_reports_calendar_and_active_span_coverage():
+    row = audit.coverage_by_year(
+        shared_source_frame(), group_cols=["parameter", "sensor_id"]
+    ).iloc[0]
+    assert row.observation_count == 4
+    assert row.calendar_hours == 8760
+    assert row.active_span_hours == 5
+    assert row.active_span_coverage_pct == pytest.approx(80.0)
+    assert row.longest_gap_hours == 1
+
+
+def test_coverage_by_year_separates_years_and_leap_year():
+    frame = pd.DataFrame({
+        "timestamp": pd.to_datetime(["2024-12-31 23:00", "2025-01-01 00:00"])
+    })
+    result = audit.coverage_by_year(frame)
+    assert result.year.tolist() == [2024, 2025]
+    assert result.calendar_hours.tolist() == [8784, 8760]
+
+
+def test_coverage_by_year_applies_inclusive_date_cutoff():
+    frame = pd.DataFrame({
+        "timestamp": pd.to_datetime([
+            "2025-01-01 00:00", "2025-01-01 23:00", "2025-01-02 00:00"
+        ])
+    })
+    row = audit.coverage_by_year(frame, cutoff="2025-01-01").iloc[0]
+    assert row.observation_count == 2
+    assert row.last_timestamp == pd.Timestamp("2025-01-01 23:00")
+    assert row.calendar_hours == 24
+
+
+def test_coverage_by_month_uses_calendar_hours():
+    frame = pd.DataFrame({
+        "timestamp": pd.to_datetime([
+            "2025-01-01 00:00", "2025-01-01 01:00", "2025-01-31 23:00"
+        ])
+    })
+    row = audit.coverage_by_month(frame).iloc[0]
+    assert row.expected_hours == 744
+    assert row.observation_count == 3
+    assert row.coverage_pct == pytest.approx(3 / 744 * 100)
+
+
+def test_coverage_by_month_respects_inclusive_cutoff():
+    frame = pd.DataFrame({
+        "timestamp": pd.to_datetime(["2025-01-01 00:00", "2025-01-02 00:00"])
+    })
+    row = audit.coverage_by_month(frame, cutoff="2025-01-01").iloc[0]
+    assert row.observation_count == 1
+    assert row.expected_hours == 24
+
+
+def test_shared_audit_helpers_reject_missing_columns():
+    frame = shared_source_frame()
+    with pytest.raises(ValueError, match="Missing required"):
+        audit.timestamp_diagnostics(frame, "missing_timestamp")
+    with pytest.raises(ValueError, match="Missing required"):
+        audit.measurement_diagnostics(frame, ["missing_pollutant"])
+    with pytest.raises(ValueError, match="Missing required"):
+        audit.coverage_by_year(frame, group_cols=["missing_sensor"])
+
+
+def test_shared_audit_helpers_do_not_mutate_input():
+    frame = shared_source_frame()
+    before = frame.copy(deep=True)
+    audit.duplicate_summary(frame, ["sensor_id", "timestamp"])
+    audit.measurement_diagnostics(frame, ["pm25", "pm10"])
+    audit.gap_runs(frame["timestamp"])
+    audit.coverage_by_year(frame, group_cols=["parameter", "sensor_id"])
+    audit.coverage_by_month(frame, group_cols=["parameter", "sensor_id"])
+    pd.testing.assert_frame_equal(frame, before)
