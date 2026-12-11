@@ -927,3 +927,321 @@ def coverage_by_month(
         })
         rows.append(row)
     return pd.DataFrame(rows, columns=columns)
+
+
+
+# --------------------------------------------------------------------------
+# Provider-specific source audit (OpenAQ + XKDR)
+# --------------------------------------------------------------------------
+#
+# The general-purpose environmental diagnostics above remain unchanged.
+# The functions below add the source-specific workflow used to compare the
+# OpenAQ and XKDR historical PM2.5/PM10 datasets.
+#
+# OpenAQ
+# ------
+# ``timestamp_utc`` is interpreted as the measurement-period start in UTC
+# and converted to a naive Asia/Kolkata timestamp for comparison.
+#
+# XKDR
+# ----
+# ``collected_at`` is retained as the published local timestamp. Its
+# start/end-label meaning is evaluated empirically by ``lag_scan`` rather
+# than assumed. ``xkdr_clock_mismatches`` checks its consistency against
+# ``collected_at_utc``.
+#
+# Both providers are standardised to the same long-form schema:
+# source, pollutant, value, unit, sensor, ts_ist, source_file.
+#
+# Raw Parquet files are read only; these helpers do not modify source files.
+# --------------------------------------------------------------------------
+
+TZ = "Asia/Kolkata"
+POLLUTANTS = ("pm25", "pm10")
+_ALIASES = {"pm25": "pm25", "pm2.5": "pm25", "pm10": "pm10"}
+COLUMNS = ["source", "pollutant", "value", "unit", "sensor", "ts_ist", "source_file"]
+
+
+def _finish(frame: pd.DataFrame) -> pd.DataFrame:
+    name = frame["pollutant"].astype(str).str.strip().str.lower()
+    frame["pollutant"] = name.map(_ALIASES)
+    frame["value"] = pd.to_numeric(frame["value"], errors="coerce")
+    frame = frame.dropna(subset=["pollutant", "ts_ist"])
+    return frame[COLUMNS].sort_values(["pollutant", "ts_ist"]).reset_index(drop=True)
+
+
+def standardise_openaq(raw: pd.DataFrame, source_file: str = "") -> pd.DataFrame:
+    ts = pd.to_datetime(raw["timestamp_utc"], utc=True, errors="coerce")
+    return _finish(pd.DataFrame({
+        "source": "OpenAQ",
+        "pollutant": raw["parameter"],
+        "value": raw["value"],
+        "unit": raw["unit"],
+        "sensor": raw["sensor_id"].astype(str),
+        "ts_ist": ts.dt.tz_convert(TZ).dt.tz_localize(None),
+        "source_file": source_file,
+    }))
+
+
+def standardise_xkdr(raw: pd.DataFrame, source_file: str = "") -> pd.DataFrame:
+    return _finish(pd.DataFrame({
+        "source": "XKDR",
+        "pollutant": raw["parameter_name"],
+        "value": raw["value"],
+        "unit": raw["unit"],
+        "sensor": raw["station_id"].astype(str),
+        "ts_ist": pd.to_datetime(raw["collected_at"], errors="coerce"),
+        "source_file": source_file,
+    }))
+
+
+def load_source(root: Path, standardise) -> pd.DataFrame:
+    """Read every ``hourly_*.parquet`` below ``root``."""
+    files = sorted(Path(root).rglob("hourly_*.parquet"))
+    if not files:
+        raise FileNotFoundError(f"No hourly_*.parquet files under {root}")
+    frames = [standardise(pd.read_parquet(p), str(p.relative_to(root))) for p in files]
+    return pd.concat(frames, ignore_index=True)
+
+
+def xkdr_clock_mismatches(raw: pd.DataFrame) -> int:
+    """Rows where ``collected_at_utc`` is not ``collected_at`` read as IST."""
+    local = pd.to_datetime(raw["collected_at"], errors="coerce")
+    expected = local.dt.tz_localize(TZ).dt.tz_convert("UTC")
+    stored = pd.to_datetime(raw["collected_at_utc"], utc=True, errors="coerce")
+    return int((expected != stored).sum())
+
+
+# ---------------------------------------------------------------- integrity
+def duplicate_report(data: pd.DataFrame) -> pd.DataFrame:
+    """Duplicates per pollutant (PM2.5 and PM10 sharing a stamp is not one)."""
+    rows = []
+    for (source, pollutant), g in data.groupby(["source", "pollutant"]):
+        per_stamp = g.groupby("ts_ist")["value"].agg(["size", "nunique"])
+        per_hour = g.groupby(g["ts_ist"].dt.floor("h")).size()
+        rows.append({
+            "source": source, "pollutant": pollutant, "rows": len(g),
+            "unique_stamps": len(per_stamp),
+            "duplicate_stamp_rows": int(len(g) - len(per_stamp)),
+            "stamps_with_conflicting_values": int((per_stamp["nunique"] > 1).sum()),
+            "unique_hours": len(per_hour),
+            "hours_with_2plus_rows": int((per_hour > 1).sum()),
+        })
+    return pd.DataFrame(rows)
+
+
+def sensor_summary(data: pd.DataFrame) -> pd.DataFrame:
+    """Which sensor wrote what, when, and on which minute of the IST clock."""
+    work = data.assign(minute_ist=data["ts_ist"].dt.minute)
+    return (work.groupby(["source", "pollutant", "sensor", "minute_ist"])["ts_ist"]
+            .agg(rows="size", first="min", last="max").reset_index())
+
+
+def longest_flat_run(values: pd.Series) -> int:
+    """Longest run of identical consecutive values."""
+    if values.empty:
+        return 0
+    run_id = values.ne(values.shift()).cumsum()
+    return int(run_id.value_counts().max())
+
+
+def value_checks(data: pd.DataFrame, ceiling: float = 985.0) -> pd.DataFrame:
+    rows = []
+    for (source, pollutant), g in data.groupby(["source", "pollutant"]):
+        v = g.sort_values("ts_ist")["value"]
+        rows.append({
+            "source": source, "pollutant": pollutant,
+            "unit": ", ".join(sorted(g["unit"].dropna().astype(str).unique())),
+            "rows": len(g), "nulls": int(v.isna().sum()),
+            "negative": int((v < 0).sum()), "zero": int((v == 0).sum()),
+            f"at_or_above_{int(ceiling)}": int((v >= ceiling).sum()),
+            "min": v.min(), "median": v.median(), "p99": v.quantile(0.99), "max": v.max(),
+            "longest_flat_run_rows": longest_flat_run(v.dropna()),
+        })
+    return pd.DataFrame(rows)
+
+
+def pm_order_violations(hourly: pd.DataFrame) -> pd.DataFrame:
+    """Hours where PM2.5 exceeds PM10, which is physically suspicious."""
+    wide = hourly.pivot_table(index=["source", "hour"], columns="pollutant", values="value")
+    wide = wide.dropna(subset=[p for p in POLLUTANTS if p in wide])
+    bad = (wide["pm25"] > wide["pm10"]).groupby("source")
+    return pd.DataFrame({"paired_hours": bad.size(), "pm25_gt_pm10": bad.sum()}).assign(
+        share_pct=lambda t: 100 * t["pm25_gt_pm10"] / t["paired_hours"]).reset_index()
+
+
+# ----------------------------------------------------------------- coverage
+def to_hourly(data: pd.DataFrame) -> pd.DataFrame:
+    """One value per source, pollutant and IST clock hour (mean of valid rows).
+
+    Used for coverage and profiles only; negative values are left out.
+    """
+    work = data[data["value"].notna() & (data["value"] >= 0)]
+    work = work.assign(hour=work["ts_ist"].dt.floor("h"))
+    return (work.groupby(["source", "pollutant", "hour"])["value"]
+            .agg(value="mean", n_rows="size").reset_index())
+
+
+def coverage(hourly: pd.DataFrame, start, end, freq: str = "Y") -> pd.DataFrame:
+    """Observed vs calendar hours per year (``freq='Y'``) or month (``'M'``).
+
+    Every source and pollutant gets the same window, so a year with no data
+    appears as 0 % instead of disappearing from the table.
+    """
+    grid = pd.date_range(start, end, freq="h")
+    expected = pd.Series(1, index=grid).groupby(grid.to_period(freq)).size()
+    rows = []
+    for (source, pollutant), g in hourly.groupby(["source", "pollutant"]):
+        seen = pd.DatetimeIndex(g["hour"]).intersection(grid)
+        observed = pd.Series(1, index=seen).groupby(seen.to_period(freq)).size()
+        for period, n_expected in expected.items():
+            n = int(observed.get(period, 0))
+            rows.append({"source": source, "pollutant": pollutant, "period": str(period),
+                        "observed_hours": n, "expected_hours": int(n_expected),
+                         "coverage_pct": 100 * n / n_expected})
+    return pd.DataFrame(rows)
+
+
+def source_gap_runs(hours, start, end) -> pd.DataFrame:
+    """Contiguous runs of missing hours between ``start`` and ``end``."""
+    grid = pd.date_range(start, end, freq="h")
+    missing = grid.difference(pd.DatetimeIndex(hours))
+    if missing.empty:
+        return pd.DataFrame(columns=["gap_start", "gap_end", "hours"])
+    stamps = pd.Series(missing)
+    run_id = stamps.diff().ne(pd.Timedelta(hours=1)).cumsum()
+    out = stamps.groupby(run_id).agg(["min", "max", "size"]).reset_index(drop=True)
+    out.columns = ["gap_start", "gap_end", "hours"]
+    return out
+
+
+# --------------------------------------------------------------- comparison
+def pair(openaq: pd.DataFrame, xkdr: pd.DataFrame, pollutant: str,
+        shift_hours: float = 0.0) -> pd.DataFrame:
+    """Exact-stamp match after adding ``shift_hours`` to the XKDR stamp.
+
+    Rows sharing a stamp within one source are averaged first. Returns columns
+    ``openaq``, ``xkdr``, ``sensor`` indexed by the OpenAQ period start.
+    """
+    a = openaq[(openaq["pollutant"] == pollutant) & (openaq["value"] >= 0)]
+    b = xkdr[(xkdr["pollutant"] == pollutant) & (xkdr["value"] >= 0)]
+    left = a.groupby("ts_ist").agg(openaq=("value", "mean"), sensor=("sensor", "first"))
+    right = b.groupby("ts_ist")["value"].mean().rename("xkdr")
+    right.index = right.index + pd.Timedelta(hours=shift_hours)
+    return left.join(right, how="inner")
+
+
+def agreement(pairs: pd.DataFrame) -> dict:
+    """Difference statistics; ``bias`` is XKDR minus OpenAQ."""
+    if pairs.empty:
+        return {"n": 0}
+    a, b = pairs["openaq"], pairs["xkdr"]
+    diff = b - a
+    absolute = diff.abs()
+    close = absolute <= np.maximum(2.0, 0.05 * a.abs())
+    varies = len(pairs) > 2 and a.nunique() > 1 and b.nunique() > 1
+    return {
+        "n": len(pairs),
+        "mae": absolute.mean(),
+        "median_abs_diff": absolute.median(),
+        "p95_abs_diff": absolute.quantile(0.95),
+        "bias": diff.mean(),
+        "pearson": a.corr(b) if varies else np.nan,
+        "spearman": a.rank().corr(b.rank()) if varies else np.nan,
+        "within_1ug_pct": 100 * (absolute <= 1).mean(),
+        "close_pct": 100 * close.mean(),
+    }
+
+
+def lag_scan(openaq: pd.DataFrame, xkdr: pd.DataFrame, pollutant: str,
+             shifts=None, group_by_sensor: bool = True) -> pd.DataFrame:
+    """Agreement for each candidate clock shift, separately per OpenAQ sensor."""
+    shifts = np.arange(-6, 6.5, 0.5) if shifts is None else shifts
+    rows = []
+    for shift in shifts:
+        pairs = pair(openaq, xkdr, pollutant, float(shift))
+        if pairs.empty:
+            continue
+        groups = pairs.groupby("sensor") if group_by_sensor else [("all", pairs)]
+        for sensor, g in groups:
+            rows.append({"pollutant": pollutant, "sensor": sensor,
+                         "shift_hours": float(shift), **agreement(g)})
+    return pd.DataFrame(rows)
+
+
+def best_shifts(scan: pd.DataFrame, min_pairs: int = 500) -> pd.DataFrame:
+    """Lowest-MAE shift per pollutant and sensor, ignoring thin overlaps."""
+    usable = scan[scan["n"] >= min_pairs]
+    if usable.empty:
+        return scan.iloc[0:0]
+    index = usable.groupby(["pollutant", "sensor"])["mae"].idxmin()
+    return usable.loc[index].reset_index(drop=True)
+
+
+# ------------------------------------------------------------------ verdict
+THRESHOLDS = {
+    "min_pairs": 500,
+    "pearson_min": 0.98,
+    "median_abs_diff_max": 2.0,
+    "abs_bias_max": 2.0,
+    "close_pct_min": 80.0,
+    "year_coverage_min_pct": 75.0,
+}
+
+
+def equivalence_checks(best: pd.DataFrame, limits: dict = THRESHOLDS) -> pd.DataFrame:
+    """Pass/fail for each pollutant and sensor at its best shift."""
+    out = best.copy()
+    if out.empty:
+        return out.assign(equivalent=pd.Series(dtype=bool))
+    out["equivalent"] = (
+        (out["n"] >= limits["min_pairs"])
+        & (out["pearson"] >= limits["pearson_min"])
+        & (out["median_abs_diff"] <= limits["median_abs_diff_max"])
+        & (out["bias"].abs() <= limits["abs_bias_max"])
+        & (out["close_pct"] >= limits["close_pct_min"])
+    )
+    return out
+
+
+def years_passing(yearly: pd.DataFrame, source: str, pollutant: str, years,
+                limits: dict = THRESHOLDS) -> int:
+    t = yearly[(yearly["source"] == source) & (yearly["pollutant"] == pollutant)
+            & yearly["period"].isin([str(y) for y in years])]
+    return int((t["coverage_pct"] >= limits["year_coverage_min_pct"]).sum())
+
+
+def decide(yearly: pd.DataFrame, checks: pd.DataFrame, years,
+        recent_sensors: dict, pollutant: str = "pm25") -> dict:
+    """Pick the training source from coverage, then judge the live-feed pairing.
+
+    ``recent_sensors`` maps pollutant to the OpenAQ sensor that is live now.
+    Status is 'equivalent', 'not_equivalent' or 'undetermined'.
+    """
+    passing = {s: years_passing(yearly, s, pollutant, years) for s in ("OpenAQ", "XKDR")}
+    training = max(passing, key=passing.get)
+    if passing["OpenAQ"] == passing["XKDR"]:
+        training = "OpenAQ"  # tie: keep the source that matches the live feed
+
+    live = checks[(checks["pollutant"] == pollutant)
+                & (checks["sensor"] == recent_sensors.get(pollutant))] if len(checks) else checks
+    if len(live) == 0:
+        status = "undetermined"
+    else:
+        status = "equivalent" if bool(live["equivalent"].all()) else "not_equivalent"
+
+    if passing[training] == 0:
+        action = "Neither source passes the yearly coverage gate. Do not start modelling."
+    elif training == "OpenAQ":
+        action = "Train and serve on OpenAQ."
+    elif status == "equivalent":
+        action = ("Train on XKDR history and serve from OpenAQ's live sensor, "
+                "applying the measured clock shift. Do not mix rows inside one series.")
+    elif status == "not_equivalent":
+        action = ("Train on XKDR. Do not feed OpenAQ into that model until the differences "
+                "are explained; evaluate an OpenAQ-served backtest first.")
+    else:
+        action = ("Train on XKDR provisionally. The overlap is too small to approve OpenAQ "
+                "as the live feed.")
+    return {"training_source": training, "years_passing": passing,
+            "years_assessed": len(list(years)), "live_feed_status": status, "action": action}

@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 
 from aqi import audit
+from aqi import audit as sa  # provider-specific source audit tests
 
 
 def test_load_hourly_sets_time_index_and_preserves_input_order(monkeypatch, tmp_path):
@@ -379,3 +380,132 @@ def test_shared_audit_helpers_do_not_mutate_input():
     audit.coverage_by_year(frame, group_cols=["parameter", "sensor_id"])
     audit.coverage_by_month(frame, group_cols=["parameter", "sensor_id"])
     pd.testing.assert_frame_equal(frame, before)
+
+
+# --------------------------------------------------------------------------
+# OpenAQ + XKDR provider-specific audit tests
+# --------------------------------------------------------------------------
+def frame(source, stamps, values, pollutant="pm25", sensor="s1"):
+    return pd.DataFrame({
+        "source": source, "pollutant": pollutant, "value": values, "unit": "µg/m³",
+        "sensor": sensor, "ts_ist": pd.to_datetime(stamps), "source_file": "x",
+    })
+
+
+def hours(n, start="2025-01-01"):
+    return pd.date_range(start, periods=n, freq="h")
+
+
+def test_openaq_utc_start_becomes_ist():
+    raw = pd.DataFrame({
+        "timestamp_utc": ["2025-09-07 22:30:00+00:00"], "parameter": ["pm25"],
+        "value": [28.8], "unit": ["µg/m³"], "sensor_id": [12235002],
+    })
+    out = sa.standardise_openaq(raw)
+    assert out.loc[0, "ts_ist"] == pd.Timestamp("2025-09-08 04:00")
+    assert out.loc[0, "sensor"] == "12235002"
+
+
+def test_xkdr_names_are_normalised_and_other_pollutants_dropped():
+    raw = pd.DataFrame({
+        "station_id": ["site_1420"] * 3, "parameter_name": ["PM2.5", "PM10", "NO2"],
+        "unit": ["µg/m³"] * 3, "collected_at": pd.to_datetime(["2022-01-01"] * 3),
+        "value": [1.0, 2.0, 3.0],
+    })
+    assert sorted(sa.standardise_xkdr(raw)["pollutant"]) == ["pm10", "pm25"]
+
+
+def test_xkdr_clock_mismatch_count():
+    raw = pd.DataFrame({
+        "collected_at": pd.to_datetime(["2022-02-25 19:00", "2022-02-25 20:00"]),
+        "collected_at_utc": pd.to_datetime(
+            ["2022-02-25 13:30+00:00", "2022-02-25 20:00+00:00"], utc=True),
+    })
+    assert sa.xkdr_clock_mismatches(raw) == 1
+
+
+def test_two_pollutants_on_one_stamp_are_not_duplicates():
+    data = pd.concat([frame("XKDR", hours(3), [1, 2, 3]),
+                    frame("XKDR", hours(3), [4, 5, 6], pollutant="pm10")])
+    assert sa.duplicate_report(data)["duplicate_stamp_rows"].sum() == 0
+
+
+def test_conflicting_duplicates_are_counted():
+    data = frame("OpenAQ", ["2025-01-01 00:00"] * 2 + ["2025-01-01 01:00"], [10, 12, 9])
+    row = sa.duplicate_report(data).iloc[0]
+    assert row["duplicate_stamp_rows"] == 1
+    assert row["stamps_with_conflicting_values"] == 1
+
+
+def test_to_hourly_averages_and_ignores_negative():
+    data = frame("OpenAQ", ["2025-01-01 00:00", "2025-01-01 00:30", "2025-01-01 01:00"],
+                [10, 20, -1])
+    out = sa.to_hourly(data)
+    assert out["value"].tolist() == [15]
+    assert out["n_rows"].tolist() == [2]
+
+
+def test_coverage_reports_empty_years_as_zero():
+    hourly = sa.to_hourly(frame("OpenAQ", hours(24, "2022-01-01"), np.ones(24)))
+    table = sa.coverage(hourly, "2022-01-01", "2023-12-31 23:00").set_index("period")
+    assert table.loc["2022", "observed_hours"] == 24
+    assert table.loc["2023", "coverage_pct"] == 0
+    assert table.loc["2023", "expected_hours"] == 8760
+
+
+def test_gap_runs():
+    seen = hours(10).delete([2, 3, 4, 8])
+    gaps = sa.source_gap_runs(seen, hours(10)[0], hours(10)[-1])
+    assert gaps["hours"].tolist() == [3, 1]
+
+
+def test_lag_scan_recovers_a_known_shift():
+    rng = np.random.default_rng(0)
+    values = rng.uniform(10, 400, 1000)
+    openaq = frame("OpenAQ", hours(1000), values)
+    xkdr = frame("XKDR", hours(1000) + pd.Timedelta(hours=1), values)  # end-labelled
+    best = sa.best_shifts(sa.lag_scan(openaq, xkdr, "pm25"))
+    assert best.loc[0, "shift_hours"] == -1
+    assert best.loc[0, "mae"] == pytest.approx(0)
+    assert bool(sa.equivalence_checks(best).loc[0, "equivalent"])
+
+
+def test_biased_series_is_not_equivalent():
+    values = np.linspace(10, 400, 1000)
+    openaq = frame("OpenAQ", hours(1000), values)
+    xkdr = frame("XKDR", hours(1000), values + 25)
+    best = sa.best_shifts(sa.lag_scan(openaq, xkdr, "pm25", shifts=[0]))
+    assert best.loc[0, "bias"] == pytest.approx(25)
+    assert not bool(sa.equivalence_checks(best).loc[0, "equivalent"])
+
+
+def test_thin_overlap_gives_no_best_shift():
+    openaq = frame("OpenAQ", hours(10), np.arange(10.0))
+    assert sa.best_shifts(sa.lag_scan(openaq, openaq, "pm25", shifts=[0])).empty
+
+
+def _yearly(openaq_pct, xkdr_pct):
+    return pd.DataFrame([
+        {"source": s, "pollutant": "pm25", "period": str(y), "coverage_pct": p}
+        for s, p in (("OpenAQ", openaq_pct), ("XKDR", xkdr_pct)) for y in (2019, 2020)
+    ])
+
+
+@pytest.mark.parametrize("equivalent, status", [(True, "equivalent"), (False, "not_equivalent")])
+def test_decide_prefers_coverage_then_checks_live_feed(equivalent, status):
+    checks = pd.DataFrame([{"pollutant": "pm25", "sensor": "live", "equivalent": equivalent}])
+    out = sa.decide(_yearly(40, 95), checks, [2019, 2020], {"pm25": "live"})
+    assert out["training_source"] == "XKDR"
+    assert out["live_feed_status"] == status
+
+
+def test_decide_without_overlap_is_undetermined():
+    checks = pd.DataFrame(columns=["pollutant", "sensor", "equivalent"])
+    out = sa.decide(_yearly(40, 95), checks, [2019, 2020], {"pm25": "live"})
+    assert out["live_feed_status"] == "undetermined"
+
+
+def test_decide_blocks_when_nothing_passes():
+    checks = pd.DataFrame(columns=["pollutant", "sensor", "equivalent"])
+    out = sa.decide(_yearly(10, 20), checks, [2019, 2020], {})
+    assert "Do not start modelling" in out["action"]
