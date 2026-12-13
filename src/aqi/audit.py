@@ -1055,7 +1055,7 @@ def value_checks(data: pd.DataFrame, ceiling: float = 985.0) -> pd.DataFrame:
             "rows": len(g), "nulls": int(v.isna().sum()),
             "negative": int((v < 0).sum()), "zero": int((v == 0).sum()),
             f"at_or_above_{int(ceiling)}": int((v >= ceiling).sum()),
-            "min": v.min(), "median": v.median(), "p99": v.quantile(0.99), "max": v.max(),
+            "min": v.min(), "median": v.median(), "p01": v.quantile(0.01),"p99": v.quantile(0.99),"max": v.max(),
             "longest_flat_run_rows": longest_flat_run(v.dropna()),
         })
     return pd.DataFrame(rows)
@@ -1154,7 +1154,7 @@ def agreement(pairs: pd.DataFrame) -> dict:
 
 
 def lag_scan(openaq: pd.DataFrame, xkdr: pd.DataFrame, pollutant: str,
-             shifts=None, group_by_sensor: bool = True) -> pd.DataFrame:
+            shifts=None, group_by_sensor: bool = True) -> pd.DataFrame:
     """Agreement for each candidate clock shift, separately per OpenAQ sensor."""
     shifts = np.arange(-6, 6.5, 0.5) if shifts is None else shifts
     rows = []
