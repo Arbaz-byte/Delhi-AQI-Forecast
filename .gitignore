@@ -30,3 +30,6 @@ dist/
 aqi_env/
 .cache*
 personal/
+
+# reports 
+reports/
