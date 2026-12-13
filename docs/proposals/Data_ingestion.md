@@ -1,38 +1,42 @@
-# Proposal: Dual-Source Historical Data Intake and Audit
+# Decision Record: Dual-Source Historical Data Intake and Audit
 
 **Prepared:** 7 December 2026\
+**Decision recorded:** 12 December 2026\
 **Project:** Delhi AQI Forecast --- Ashok Vihar, Delhi\
-**Decision requested:** Approve the completed OpenAQ and XKDR historical
-ingestion as the raw-data baseline, and approve a structured,
-independent audit and source-selection phase before preparing the
-forecasting dataset.
+**Status:** Historical station-data gathering, independent source audit,
+cross-source comparison, and source selection are complete.
+**Decision:** Use XKDR (`site_1420`) as the only station source for training
+and testing. Keep OpenAQ as audit evidence; do not use it to train, serve,
+or fill XKDR gaps.
 
 ## 1. Summary
 
-The project has completed its initial historical data collection from
+The project completed its historical data collection from
 two sources:
 
 1.  **OpenAQ** --- location `8917`
 2.  **XKDR** --- site `site_1420`
 
 Both sources are stored separately in year-wise raw-data directories,
-with fetch manifests. The project is moving from source-specific
-ingestion work to **independent data auditing, cross-source comparison,
-and documented dataset selection**.
+with fetch manifests. The dual-source audit and source-selection work in
+`notebooks/03_ingestion_data.ipynb` is now complete. The selected source is
+XKDR alone for the station training/testing data.
 
 Raw source files will remain separate and unchanged. We will not assume
 that the sources are interchangeable, combine their observations
 automatically, or select a source merely because it has more rows or a
 longer date range.
 
-The next notebook, `notebooks/03_ingestion_data.ipynb`, will inventory the
-ingested data, audit each source independently, compare the sources over
-genuinely comparable overlapping periods, and document a defensible
-decision about the data to use for forecasting.
+The audit inventories the ingested data, evaluates each source
+independently, compares genuinely overlapping periods, and records the
+decision and its limitations. The next step is to validate the exported XKDR-only hourly series, define
+modeling eligibility and chronological evaluation splits, and then begin
+forecasting work.
 
-The analysis cutoff is **7 December 2026**. This is an analysis
-boundary, not a claim that either source contains observations through
-that date.
+The notebook's analysis cutoff is **11 December 2026**. This is an analysis
+boundary, not a claim that either source contains observations through that
+date. XKDR's latest PM2.5 observation in the audited extract is 8 November
+2026 (33 days before the cutoff).
 
 ## 2. Current ingestion position
 
@@ -69,13 +73,13 @@ data/
 ```
 
 The year directories contain downloaded source data and related files.
-The visible XKDR project structure also includes yearly Parquet data and
-metadata files. The exact files and schemas must be discovered from disk
-during the audit rather than inferred from folder names.
+The audit inventoried the stored yearly Parquet files and their metadata;
+folder names and manifest statuses were not used as substitutes for
+observation-level coverage.
 
 ### 2.2 Manifest-level observations
 
-The currently inspected manifests show this broad availability:
+The audited manifests show this broad availability:
 
   Year   OpenAQ manifest   XKDR manifest
   ------ ----------------- ---------------
@@ -93,7 +97,7 @@ These are fetch-manifest statuses, not proof of complete hourly
 coverage. Manifest row counts must not be treated as equivalent to valid
 hourly PM2.5 or PM10 observations without inspecting the actual data.
 
-The visible manifests also indicate:
+The manifests and stored partitions indicate:
 
 -   OpenAQ uses sensor identifiers `26032` and `34785` in earlier
     available years and `12235001` and `12235002` in recent years.
@@ -105,10 +109,12 @@ The visible manifests also indicate:
 -   The visible OpenAQ 2026 manifest reports a last observation
     timestamp of `2026-12-07T05:30:00`.
 
-These observations are preliminary and must be verified against stored
-partitions and metadata.
+The audit reconciled manifest-level records with stored observations.
+Across the audited files it found 79,118 OpenAQ rows and 147,424 XKDR rows.
+The manifest counts are inventory facts only; the coverage decision below
+uses observed timestamps and pollutant-specific denominators.
 
-### 2.3 Completion status
+### 2.3 Completion status and selected source
 
 **Completed:**
 
@@ -117,16 +123,29 @@ partitions and metadata.
 -   Separate raw storage for each source.
 -   Year-wise data organization.
 -   Fetch manifests, including monthly manifests.
+-   Independent audits, overlap comparison, and the source-selection
+    decision recorded in Notebook 03.
 
-**Not yet established:**
+**Audit decision and evidence:**
 
--   Reliable and continuous hourly coverage for either source.
--   Timestamp, unit and aggregation comparability.
--   Whether the two source locations and instruments represent
-    comparable measurements.
--   Which source is the stronger candidate for forecasting.
--   Whether limited use of the second source is justified.
--   The final canonical hourly dataset and approved training range.
+-   XKDR passes the notebook's 75% annual coverage gate in all seven
+    complete years from 2019 through 2025 for both PM2.5 and PM10 (lowest
+    complete-year coverage: 85.7%). OpenAQ passes in one of seven years.
+-   All four tested OpenAQ sensor/pollutant series fail the notebook's
+    pre-set equivalence gate. Similar clock alignment and high correlation
+    do not establish interchangeability.
+-   The scorecard reports a 33-day latest-data delay and a 33-day longest
+    PM2.5 gap for XKDR; the notebook distinguishes the 15-day longest
+    in-history gap from the end-of-file tail.
+-   **Selected:** XKDR `site_1420` only for training and testing. OpenAQ
+    remains raw audit evidence and is not a training, serving, or gap-fill
+    source.
+-   **Interim export created:** `data/interim/ashok_vihar_hourly_xkdr.parquet`
+    contains 76,863 hourly rows from 2018-02-01 08:00 through 2026-11-08
+    22:00 IST. PM2.5 is present in 73,419 hours (95.5%) and PM10 in 74,005
+    hours (96.3%); missing values remain missing.
+-   **Still pending:** validate modeling eligibility, define leakage-safe
+    row rules, and create chronological train/test splits.
 
 ## 3. Scope and principles
 
@@ -170,15 +189,15 @@ partitions and metadata.
     correction.
 -   **No assumed equivalence:** matching timestamps alone do not prove
     matching measurement intervals or instruments.
--   **Explicit cutoff:** apply the 7 December 2026 analysis boundary
+-   **Explicit cutoff:** apply the 11 December 2026 analysis boundary
     consistently. Preserve original source timestamps and document the
     cutoff convention.
 -   **Reproducibility:** record configuration, input files, audit rules,
     software assumptions and outputs.
 
-## 4. Proposed audit notebook
+## 4. Executed audit notebook and method
 
-Create:
+Executed:
 
 ``` text
 notebooks/
@@ -186,9 +205,9 @@ notebooks/
 ```
 
 The notebook is the analysis and decision record for this phase. It
-should orchestrate reusable functions, display tables and plots, explain
-findings, and record decisions. Reusable logic belongs in `src/aqi/` and
-should be tested separately.
+orchestrates reusable functions, displays tables and plots, explains
+findings, and records decisions. The method below describes the audit
+scope used; the recorded results and decision are in the notebook.
 
 ### Part 0 --- Configuration and source inventory
 
@@ -197,7 +216,7 @@ should be tested separately.
 Tasks:
 
 -   Resolve the project root and define raw, interim and report paths.
--   Set the analysis cutoff to 7 December 2026.
+-   Set the analysis cutoff to 11 December 2026.
 -   Discover yearly files for OpenAQ and XKDR.
 -   Read yearly and monthly fetch manifests.
 -   Inventory file names, formats, sizes, date partitions and metadata
@@ -248,7 +267,7 @@ Investigate:
 -   Duplicate source-period keys.
 -   Non-monotonic timestamps.
 -   Observations outside the requested period.
--   Observations after the 7 December 2026 analysis cutoff.
+-   Observations after the 11 December 2026 analysis cutoff.
 -   Unexpected timestamp offsets and interval irregularities.
 
 Retain original timestamps. Any derived common timestamp must be
@@ -438,51 +457,29 @@ initial forecasting baseline if it meets agreed quality and coverage
 requirements. Multi-source integration or gap-filling is a separate
 decision and must not happen automatically.
 
-### Part 5 --- Approved dataset preparation
+### Part 5 --- Selected-source interim export
 
-**Objective:** produce an interim forecasting input only after the
-source-selection decision is reviewed.
+**Objective:** export an auditable hourly working series from the selected
+source without merging sources or filling gaps.
 
-Tasks:
+Notebook 03 has completed this export for XKDR site `site_1420`:
 
--   Apply approved source, pollutant, sensor and date-range rules.
--   Preserve source provenance and original timestamp fields.
--   Create documented canonical column names and data types.
--   Keep missing hours missing.
--   Do not interpolate or synthesize observations in this phase.
--   Check uniqueness at the approved observation key.
--   Record exclusions and row counts at each transformation step.
--   Re-run final integrity and coverage checks.
--   Export the dataset and metadata.
+-   `data/interim/ashok_vihar_hourly_xkdr.parquet` has one row per IST
+    clock hour, `pm25`/`pm10` columns, a `source` label, and
+    `available_from_ist` one hour after the period start.
+-   Missing observations remain missing; no OpenAQ rows or interpolation
+    are included.
+-   The export spans 2018-02-01 08:00 through 2026-11-08 22:00 and has
+    76,863 rows.
 
-Candidate canonical fields may include:
+Before modeling, validate the export, retain any additional source-file
+lineage required by the training pipeline, establish row eligibility and
+chronological splits, and record any exclusions.
 
--   `timestamp` --- documented canonical timestamp.
--   `timestamp_start` and `timestamp_end` --- where supplied and
-    relevant.
--   `pm25` and `pm10` --- only when available and valid under approved
-    rules.
--   `source` --- OpenAQ or XKDR.
--   `location_id` / `site_id`.
--   `sensor_id` --- where available.
--   `unit`.
--   `source_file` or another traceability field.
+## 5. Audit implementation
 
-Do not assume every source supplies every field. Preserve
-source-specific fields in raw data and metadata.
-
-**Outputs:**
-
--   Approved interim Parquet dataset.
--   Dataset metadata JSON.
--   Final coverage and quality summary.
--   Selection decision report.
--   Transformation/exclusion log.
-
-## 5. Proposed code organization
-
-Keep the notebook focused on orchestration and interpretation. Reusable
-audit and comparison logic should live in the package.
+The notebook focuses on orchestration and interpretation. Reusable audit
+and comparison logic lives in the package.
 
 ``` text
 src/
@@ -491,30 +488,26 @@ src/
     │   ├── openaq.py
     │   ├── aqi_xkdr.py
     │   └── ...
-    │
-    ├── audit.py
-    ├── source_comparison.py
-    └── ...
+    └── audit.py
 
 notebooks/
-└── ingestion_data.ipynb
+└── 03_ingestion_data.ipynb
 
 tests/
 ├── test_audit.py
-├── test_source_comparison.py
+├── test_source_adapters.py
 ├── test_openaq.py
 └── test_aqi_xkdr.py
 ```
 
 Responsibilities:
 
--   `audit.py`: source-independent checks for schema, missingness,
-    duplicates, temporal coverage, gaps and measurement summaries.
--   `source_comparison.py`: overlap discovery, defensible timestamp
-    matching, paired metrics and comparison summaries.
+-   `audit.py`: source normalization, independent audits, missingness,
+    duplicates, temporal coverage, gaps, overlap matching, paired metrics,
+    and comparison summaries.
 -   Source-specific adapters: map each source's actual schema into the
     audit framework without discarding original fields.
--   `ingestion_data.ipynb`: configure and run audits, display results,
+-   `03_ingestion_data.ipynb`: configure and run audits, display results,
     document interpretation and record the selection decision.
 -   Tests: verify audit and comparison functions using controlled
     offline fixtures, including edge cases.
@@ -522,59 +515,29 @@ Responsibilities:
 The existing ingestion scripts and raw-data layout should not be changed
 merely to accommodate the audit notebook.
 
-## 6. Proposed output layout
+## 6. Audit outputs
 
 Keep generated reports separate from raw inputs.
 
 ``` text
 reports/
-└── source_audit/
-    ├── inventory/
-    │   ├── source_file_inventory.csv
-    │   ├── manifest_summary_openaq.csv
-    │   ├── manifest_summary_xkdr.csv
-    │   └── inventory_issues.csv
-    │
-    ├── openaq/
-    │   ├── schema_report.csv
-    │   ├── timestamp_integrity.csv
-    │   ├── yearly_coverage.csv
-    │   ├── monthly_coverage.csv
-    │   ├── hourly_gaps.csv
-    │   ├── measurement_quality.csv
-    │   └── sensor_transitions.csv
-    │
-    ├── xkdr/
-    │   ├── schema_report.csv
-    │   ├── timestamp_integrity.csv
-    │   ├── yearly_coverage.csv
-    │   ├── monthly_coverage.csv
-    │   ├── hourly_gaps.csv
-    │   ├── measurement_quality.csv
-    │   └── sensor_transitions.csv
-    │
-    ├── comparison/
-    │   ├── overlap_inventory.csv
-    │   ├── matched_pair_counts.csv
-    │   ├── paired_metrics.csv
-    │   └── comparison_findings.md
-    │
-    └── decision/
-        ├── source_selection_report.json
-        ├── source_selection_report.md
-        └── final_dataset_validation.json
+└── ingestion_audit/
+    ├── tables/
+    │   ├── 01_inventory_vs_manifest.csv
+    │   ├── 04_gap_summary.csv
+    │   ├── 10_scorecard.csv
+    │   └── ...
+    └── figures/
+        └── ...
 
 data/
 └── interim/
-    └── selected_dataset/
-        ├── delhi_aqi_hourly.parquet
-        └── dataset_metadata.json
+    └── ashok_vihar_hourly_xkdr.parquet
 ```
 
-This is the target layout. Implementation may consolidate or add report
-files if actual source schemas and audit findings require it. Reports
-should record the run date, analysis cutoff, input files and relevant
-audit-rule version.
+The audit reports and selected-source export were generated at these
+locations. The interim file is a working hourly series, not a finalized
+leakage-safe training or testing dataset.
 
 ## 7. Decision gates
 
@@ -628,7 +591,7 @@ strategy before model development.
 This phase is successful when the project has:
 
 1.  A reproducible inventory of ingested OpenAQ and XKDR data through
-    the 7 December 2026 analysis cutoff.
+    the 11 December 2026 analysis cutoff.
 2.  Independent, source-specific audit results using consistent
     definitions.
 3.  Documented timestamp, timezone, unit, aggregation and sensor
@@ -648,35 +611,42 @@ project can explain which observations are suitable for forecasting, why
 they are suitable, what was excluded, and how the result can be
 reproduced.
 
-## 9. Next phase after approval
+## 9. Next phase after the source decision
 
-After the selected dataset passes its audit and selection gate:
+The notebook has exported the selected hourly series. Before modeling:
 
-1.  Establish leakage-safe training-row eligibility rules and quantify
-    how many rows each rule removes.
-2.  Build reproducible rolling-origin baselines for the 24-, 48- and
+1.  Validate `data/interim/ashok_vihar_hourly_xkdr.parquet` and its
+    provenance/availability-time fields; do not merge OpenAQ or interpolate.
+2.  Establish leakage-safe training-row eligibility and chronological
+    train/test splits, and quantify exclusions.
+3.  Recheck the latest XKDR data before any live use; the audited extract
+    ends 33 days before its analysis cutoff.
+4.  Build reproducible rolling-origin baselines for the 24-, 48- and
     72-hour forecasting horizons.
-3.  Review baseline performance and data limitations.
-4.  Proceed to feature engineering and model comparison only after
-    baselines are reproducible.
+5.  Review baseline performance and data limitations before feature
+    engineering or model comparison.
 
 Automated daily serving refresh remains outside this phase.
 
 ------------------------------------------------------------------------
 
-## Decision requested
+## Decision recorded 12 December 2026
 
-Approve the following:
+1. **Select XKDR `site_1420` as the only station source** for training and
+   testing. It passes the 75% annual coverage gate in 7/7 complete years for
+   both pollutants; OpenAQ passes in 1/7.
+2. **Do not use OpenAQ** to train, serve, or fill missing XKDR hours. The
+   overlap audit found the series close but not equivalent under the
+   pre-set gate.
+3. Use XKDR's documented-in-notebook IST timestamp interpretation without an
+   additional shift. Keep missing hours missing; apply the notebook's
+   availability timing when constructing forecast examples.
+4. Preserve flagged high values, long flat runs, and PM2.5-greater-than-PM10
+   rows for review rather than silently deleting them.
+5. Mark the historical station-data gathering and source-selection phase
+   complete. The hourly interim export exists; modeling eligibility rules,
+   chronological train/test partitions, and evaluation remain future work.
 
--   Retain OpenAQ and XKDR as separate, immutable raw sources.
--   Treat historical ingestion from both sources as completed for the
-    current collection run, subject to inventory verification.
--   Create `notebooks/ingestion_data.ipynb` as the source audit,
-    comparison and selection notebook.
--   Audit each source independently before attempting cross-source
-    matching.
--   Use 7 December 2026 as the analysis cutoff while reporting each
-    source's actual last observation.
--   Keep audit reports and selection decisions reproducible.
--   Do not merge, interpolate, or finalize the forecasting dataset until
-    the evidence-based selection gate has been reviewed.
+The decision is specific to Ashok Vihar station data and the audited
+extracts. It does not certify CPCB measurement accuracy or settle the
+freshness of later XKDR data.

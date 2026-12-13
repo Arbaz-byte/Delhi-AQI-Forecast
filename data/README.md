@@ -6,7 +6,7 @@ audited.
 
 | Source | What | Access | Terms checked | Status |
 |---|---|---|---|---|
-| CPCB station readings (via OpenAQ and XKDR) | Ashok Vihar PM2.5 and related pollutants | OpenAQ API + XKDR API | no | OpenCity is closed as a diagnostic. OpenAQ location 8917 and XKDR site 1420 are separate ingested sources; Notebook 03 will audit and choose the eligible source/period before forecasting |
+| CPCB station readings (via OpenAQ and XKDR) | Ashok Vihar PM2.5 and related pollutants | XKDR API (selected); OpenAQ retained for audit | no | Historical gathering and source selection complete 12 Dec 2026. Use XKDR `site_1420` alone for training/testing; OpenAQ is audit evidence only. See Notebook 03 and the decision record. |
 | Weather (Open-Meteo Archive API) | Hourly temperature, humidity, wind, rain, and pressure | Open-Meteo Archive API | YES | Ingested and audited (see below) |
 | NASA FIRMS | Active-fire detections (Punjab/Haryana box) | Free MAP_KEY | no | not started |
 
@@ -211,12 +211,13 @@ are in µg/m³.
   MAE is 0.625 µg/m³, bias is −0.054 µg/m³, correlation is 1.000, and
   89.814% are within 1 µg/m³. This is empirical alignment evidence, not
   publisher documentation or proof that the feeds are interchangeable.
-- **Training-source rule:** Prefer OpenAQ location 8917 from its first PM2.5
-  observation onward because it is the live feed and preserves train-serve
-  consistency. The OpenCity seam findings are retained as diagnostics only:
-  do not use OpenCity to extend the OpenAQ training series or fill its outages.
-  Preserve OpenAQ sensor identity and missing hours. Reopen source selection
-  only if the historical OpenAQ quality gate shows insufficient usable data.
+- **Historical source decision (12 Dec 2026):** use XKDR site `site_1420`
+  alone for the station training and testing data. Notebook 03 found that
+  XKDR passed the 75% coverage gate in all 7/7 complete years (2019–2025)
+  for both PM2.5 and PM10; OpenAQ passed in 1/7. All four tested OpenAQ
+  sensor/pollutant series failed the pre-set equivalence gate. Do not use
+  OpenAQ to train, serve, or fill XKDR gaps. Preserve both raw sources for
+  audit and provenance, and keep missing hours missing.
 - **Historical sensor probe:** a bounded pull for OpenAQ sensor 26032
   (2020-12-01 through 2021-02-28) returned 762 PM2.5 rows over 2,160
   requested hours (35.28%), with a 20-day-18-hour longest gap. Its timestamps
@@ -224,22 +225,24 @@ are in µg/m³.
   inconsistent best lags (Pearson −2 h, rank correlation −1 h). Do not use it
   as training data yet; investigate source continuity, sensor changes, the
   COVID-era regime, and the broader 2018–2022 period first.
-- **Refresh plan:** fetch historical OpenAQ periods locally in year-sized
-  requests and keep the raw partitions and metadata; a year partition does
-  not imply complete coverage. After the historical quality gate, maintain
-  the accepted training set with a local idempotent loader. The later
-  Phase 6 daily GitHub Action can fetch a rolling 7–14-day OpenAQ window, make
-  a forecast, and write only a small forecast log to a separate data branch;
-  persistent raw serving storage is unnecessary. Keep API credentials in
-  repository secrets, never in workflow files or data.
+- **XKDR freshness and limits:** the audited notebook cutoff is
+  2026-12-11 23:00 IST. The latest XKDR PM2.5 observation in that extract is
+  2026-11-08 22:00 IST (33 days before cutoff); the longest in-history gap is
+  15 days. Recheck the source before any live use. Keep the 15-day gap, flagged
+  extremes, flat runs, and PM2.5 > PM10 records visible for eligibility
+  decisions; no values were silently removed in the audit.
+- **Interim export:** Notebook 03 saved
+  `data/interim/ashok_vihar_hourly_xkdr.parquet` with 76,863 hourly rows from
+  2018-02-01 08:00 to 2026-11-08 22:00 IST. PM2.5 is present in 73,419 hours
+  (95.5%) and PM10 in 74,005 hours (96.3%); missing hours remain missing.
+  Validate modeling eligibility and provenance before using it for evaluation.
 
-As of 7 December 2026, OpenCity is closed and is retained only as a
-cross-source diagnostic. The next source-selection work is the independent
-OpenAQ/XKDR audit in
-[`docs/proposals/Data_ingestion.md`](../docs/proposals/Data_ingestion.md),
-which is implemented by Notebook 03.
+OpenCity remains closed as a diagnostic. The completed OpenAQ/XKDR audit and
+source decision are recorded in
+[`notebooks/03_ingestion_data.ipynb`](../notebooks/03_ingestion_data.ipynb)
+and [`docs/proposals/Data_ingestion.md`](../docs/proposals/Data_ingestion.md).
 
-### Provisional training-row eligibility
+### Provisional training-row eligibility (not yet evaluated for modeling)
 
 Starting rules in `config/settings.yaml` (measure before treating as final):
 
@@ -249,8 +252,8 @@ Starting rules in `config/settings.yaml` (measure before treating as final):
   have valid PM2.5 observations.
 - Keep missingness indicators for lag/rolling features; never fill from the
   future.
-- Report row exclusions per rule and cumulatively, including around the
-  61-hour (2025) and 242-hour (2026) gaps.
+- Apply and measure these rules on the selected XKDR data before treating
+  them as final; quantify exclusions around its documented long gaps.
 
 ## Other source conventions
 

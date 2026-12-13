@@ -4,9 +4,12 @@ Forecasting Delhi PM2.5 **24–72 hours ahead** with **prediction intervals whos
 coverage is actually measured** — built from public station data, weather and
 satellite fire detections.
 
-> **Status: data phase.** Nothing is modelled yet. This repo currently covers
-> data gathering, understanding and preprocessing. Results sections will be
-> added when they exist.
+> **Status: station-source audit complete.** The historical station-data
+> gathering and source-selection phase is complete. XKDR (`site_1420`) is the
+> sole selected source for training and testing; OpenAQ is retained as audit
+> evidence only. The notebook has exported an XKDR-only hourly interim
+> dataset. Modeling eligibility, chronological evaluation, other-input
+> integration and forecasting remain ahead.
 
 ## Why this project
 
@@ -17,11 +20,20 @@ fails (Diwali spikes, wind shifts, rare extremes).
 
 ## Current scope (v1)
 
-1. Gather data from public APIs / downloads (station readings, weather, fires)
-2. Audit it: gaps, units, time zones, sensor faults
-3. Clean and align it into one time-indexed dataset
+1. **Complete:** gather and audit the historical Ashok Vihar station sources.
+2. **Decision recorded 12 Dec 2026:** use XKDR site `site_1420` alone for
+   training and testing; do not train on, serve from, or fill XKDR gaps with
+   OpenAQ.
+3. **Next:** validate the exported XKDR-based dataset for modeling, define
+   leakage-safe eligibility and chronological evaluation, then integrate
+   other approved inputs.
 
-Modelling, uncertainty and the dashboard come after this phase is solid.
+The source audit and selection are documented in
+[`notebooks/03_ingestion_data.ipynb`](notebooks/03_ingestion_data.ipynb) and
+[`docs/proposals/Data_ingestion.md`](docs/proposals/Data_ingestion.md).
+The audit used an 11 December 2026 cutoff; XKDR's latest PM2.5 observation
+in that extract was 8 November 2026, so refresh/freshness must be checked
+before any live use. No modelling has been completed.
 
 ## Setup
 
