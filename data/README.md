@@ -6,7 +6,7 @@ audited.
 
 | Source | What | Access | Terms checked | Status |
 |---|---|---|---|---|
-| CPCB station readings (via OpenAQ and XKDR) | Ashok Vihar PM2.5 and related pollutants | XKDR API (selected); OpenAQ retained for audit | no | Historical gathering and source selection complete 12 Dec 2026. Use XKDR `site_1420` alone for training/testing; OpenAQ is audit evidence only. See Notebook 03 and the decision record. |
+| CPCB station readings (via OpenAQ and XKDR) | Ashok Vihar PM2.5 and related pollutants | XKDR API (selected); OpenAQ retained for audit | YES | Historical gathering and source selection complete 12 Dec 2026. Use XKDR `site_1420` alone for training/testing; OpenAQ is audit evidence only. See Notebook 03 and the decision record. |
 | Weather (Open-Meteo Archive API) | Hourly temperature, humidity, wind, rain, and pressure | Open-Meteo Archive API | YES | Ingested and audited (see below) |
 | NASA FIRMS | Active-fire detections (Punjab/Haryana box) | Free MAP_KEY | no | not started |
 
@@ -241,6 +241,9 @@ OpenCity remains closed as a diagnostic. The completed OpenAQ/XKDR audit and
 source decision are recorded in
 [`notebooks/03_ingestion_data.ipynb`](../notebooks/03_ingestion_data.ipynb)
 and [`docs/proposals/Data_ingestion.md`](../docs/proposals/Data_ingestion.md).
+The interim export's saved validation findings and open limitations are
+summarized in [`docs/04_export_validation.md`](../docs/04_export_validation.md)
+and [`notebooks/04_export_validation.ipynb`](../notebooks/04_export_validation.ipynb).
 
 ### Provisional training-row eligibility (not yet evaluated for modeling)
 
@@ -254,6 +257,32 @@ Starting rules in `config/settings.yaml` (measure before treating as final):
   future.
 - Apply and measure these rules on the selected XKDR data before treating
   them as final; quantify exclusions around its documented long gaps.
+
+## XKDR (India Air Quality Database)
+
+- **Dataset:** India Air Quality Database, XKDR Forum:
+  <https://airquality.xkdr.org/> and
+  <https://github.com/xKDR/Air-Quality-Database>.
+- **License:** Creative Commons Attribution 4.0 (CC BY 4.0) for the data
+  compilation.
+- **Attribution:** “India Air Quality Database, XKDR Forum”, with source data
+  from the Central Pollution Control Board (CPCB) CAAQM network.
+- **Access:** API with a free key, kept in `.env`. Station `site_1420`, PM2.5,
+  and PM10.
+- **Refresh cadence:** Not stated by XKDR. The home page showed “last
+  published” 24 Nov 2026 when checked on 14 Dec 2026 (the page copy was
+  retrieved on 13 Dec).
+- **Quality:** Published as received and not validated by XKDR. No gap filling,
+  outlier removal, or calibration.
+- **Timestamps:** IST; CPCB readings sit on the hour. Whether a timestamp
+  marks the start or end of the hour is not documented, so each value is used
+  only from timestamp + 1 h.
+
+### Serving decision (proposed, 14 Dec 2026)
+
+Tier 1 is retrospective only. A live job is an extension that needs a proven,
+recent XKDR feed or a bridge that has passed an agreement test. OpenAQ is not
+used for serving (Notebook 03 found it is not equivalent).
 
 ## Other source conventions
 

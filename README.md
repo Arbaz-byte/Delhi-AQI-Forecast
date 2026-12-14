@@ -8,8 +8,11 @@ satellite fire detections.
 > gathering and source-selection phase is complete. XKDR (`site_1420`) is the
 > sole selected source for training and testing; OpenAQ is retained as audit
 > evidence only. The notebook has exported an XKDR-only hourly interim
-> dataset. Modeling eligibility, chronological evaluation, other-input
-> integration and forecasting remain ahead.
+> dataset. Notebook 04's saved results report all eight structural checks
+> passing; the updated validation tests have not yet been rerun. See
+> [`docs/04_export_validation.md`](docs/04_export_validation.md). Modeling
+> eligibility, chronological evaluation, other-input integration and
+> forecasting remain ahead.
 
 ## Why this project
 
@@ -24,9 +27,11 @@ fails (Diwali spikes, wind shifts, rare extremes).
 2. **Decision recorded 12 Dec 2026:** use XKDR site `site_1420` alone for
    training and testing; do not train on, serve from, or fill XKDR gaps with
    OpenAQ.
-3. **Next:** validate the exported XKDR-based dataset for modeling, define
-   leakage-safe eligibility and chronological evaluation, then integrate
-   other approved inputs.
+3. **Completed 15 Dec 2026:** review the interim export-validation results and
+   record the remaining timing, coverage, weather, and code-test limitations.
+4. **Next:** run the focused validation tests with an available interpreter,
+   verify provenance, then define leakage-safe eligibility and chronological
+   evaluation before integrating other approved inputs.
 
 The source audit and selection are documented in
 [`notebooks/03_ingestion_data.ipynb`](notebooks/03_ingestion_data.ipynb) and
@@ -34,6 +39,8 @@ The source audit and selection are documented in
 The audit used an 11 December 2026 cutoff; XKDR's latest PM2.5 observation
 in that extract was 8 November 2026, so refresh/freshness must be checked
 before any live use. No modelling has been completed.
+The export-validation notebook is read-only and its saved results do not
+resolve the one-hour clock ambiguity or justify live serving.
 
 ## Setup
 
