@@ -4,12 +4,13 @@ Forecasting Delhi PM2.5 **24–72 hours ahead** with **prediction intervals whos
 coverage is actually measured** — built from public station data, weather and
 satellite fire detections.
 
-> **Status: station-source audit complete.** The historical station-data
-> gathering and source-selection phase is complete. XKDR (`site_1420`) is the
-> sole selected source for training and testing; OpenAQ is retained as audit
-> evidence only. The notebook has exported an XKDR-only hourly interim
-> dataset. Notebook 04's saved results report all eight structural checks
-> passing; the updated validation tests have not yet been rerun. See
+> **Status: retrospective station export complete; live source open.** XKDR
+> (`site_1420`) is the historical source for training, validation and
+> evaluation only, not a live feed. OpenAQ's current sensor pair is a candidate
+> only; it failed the Notebook 03 agreement gate and has not been approved.
+> The notebook has exported an XKDR-only hourly interim dataset. Notebook 04's
+> saved results report all eight structural checks passing; the updated
+> validation tests have not yet been rerun. See
 > [`docs/04_export_validation.md`](docs/04_export_validation.md). Modeling
 > eligibility, chronological evaluation, other-input integration and
 > forecasting remain ahead.
@@ -24,9 +25,11 @@ fails (Diwali spikes, wind shifts, rare extremes).
 ## Current scope (v1)
 
 1. **Complete:** gather and audit the historical Ashok Vihar station sources.
-2. **Decision recorded 12 Dec 2026:** use XKDR site `site_1420` alone for
-   training and testing; do not train on, serve from, or fill XKDR gaps with
-   OpenAQ.
+2. **Decisions recorded 19 Dec 2026:** XKDR is the frozen historical source,
+   but it is not an approved live feed. The live source remains open and no
+   live source may be assumed. The 2018-02-01–2026-11-08 export is the
+   retrospective Tier 1 dataset; development runs to 2025-09-30 and winter
+   2025-26 is the final test. OpenAQ is not live-approved until D4 passes.
 3. **Completed 15 Dec 2026:** review the interim export-validation results and
    record the remaining timing, coverage, weather, and code-test limitations.
 4. **Next:** run the focused validation tests with an available interpreter,
@@ -36,9 +39,13 @@ fails (Diwali spikes, wind shifts, rare extremes).
 The source audit and selection are documented in
 [`notebooks/03_ingestion_data.ipynb`](notebooks/03_ingestion_data.ipynb) and
 [`docs/proposals/Data_ingestion.md`](docs/proposals/Data_ingestion.md).
-The audit used an 11 December 2026 cutoff; XKDR's latest PM2.5 observation
-in that extract was 8 November 2026, so refresh/freshness must be checked
-before any live use. No modelling has been completed.
+The audit used an 11 December 2026 cutoff. XKDR's latest PM2.5 observation
+in that extract was 8 November 2026, but XKDR is historical-only under D1 and
+is not a candidate for live inference. OpenAQ's current sensor pair 12235002
+(PM2.5) and 12235001 (PM10) failed Notebook 03's gate: close share 71.8% /
+76.9% versus 80% required, correlation 0.996 / 0.995, and bias −0.20 /
+−0.08 µg/m³. It may be tested only through an OpenAQ-served backtest.
+No modelling has been completed.
 The export-validation notebook is read-only and its saved results do not
 resolve the one-hour clock ambiguity or justify live serving.
 

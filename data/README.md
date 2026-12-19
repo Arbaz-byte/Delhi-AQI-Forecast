@@ -6,7 +6,7 @@ audited.
 
 | Source | What | Access | Terms checked | Status |
 |---|---|---|---|---|
-| CPCB station readings (via OpenAQ and XKDR) | Ashok Vihar PM2.5 and related pollutants | XKDR API (selected); OpenAQ retained for audit | YES | Historical gathering and source selection complete 12 Dec 2026. Use XKDR `site_1420` alone for training/testing; OpenAQ is audit evidence only. See Notebook 03 and the decision record. |
+| CPCB station readings (via OpenAQ and XKDR) | Ashok Vihar PM2.5 and PM10 | XKDR API for frozen history; OpenAQ retained for audit | YES | XKDR `site_1420` is historical-only. No live source is selected; OpenAQ is candidate-only and is not live-approved. See `docs/decision.md` and the XKDR section below. |
 | Weather (Open-Meteo Archive API) | Hourly temperature, humidity, wind, rain, and pressure | Open-Meteo Archive API | YES | Ingested and audited (see below) |
 | NASA FIRMS | Active-fire detections (Punjab/Haryana box) | Free MAP_KEY | no | not started |
 
@@ -211,13 +211,9 @@ are in µg/m³.
   MAE is 0.625 µg/m³, bias is −0.054 µg/m³, correlation is 1.000, and
   89.814% are within 1 µg/m³. This is empirical alignment evidence, not
   publisher documentation or proof that the feeds are interchangeable.
-- **Historical source decision (12 Dec 2026):** use XKDR site `site_1420`
-  alone for the station training and testing data. Notebook 03 found that
-  XKDR passed the 75% coverage gate in all 7/7 complete years (2019–2025)
-  for both PM2.5 and PM10; OpenAQ passed in 1/7. All four tested OpenAQ
-  sensor/pollutant series failed the pre-set equivalence gate. Do not use
-  OpenAQ to train, serve, or fill XKDR gaps. Preserve both raw sources for
-  audit and provenance, and keep missing hours missing.
+- **Source decision:** historical selection and live status are consolidated in
+  [`docs/decision.md`](../docs/decision.md). XKDR is the frozen historical
+  source only; OpenAQ is audit/candidate evidence, not an approved live source.
 - **Historical sensor probe:** a bounded pull for OpenAQ sensor 26032
   (2020-12-01 through 2021-02-28) returned 762 PM2.5 rows over 2,160
   requested hours (35.28%), with a 20-day-18-hour longest gap. Its timestamps
@@ -225,17 +221,9 @@ are in µg/m³.
   inconsistent best lags (Pearson −2 h, rank correlation −1 h). Do not use it
   as training data yet; investigate source continuity, sensor changes, the
   COVID-era regime, and the broader 2018–2022 period first.
-- **XKDR freshness and limits:** the audited notebook cutoff is
-  2026-12-11 23:00 IST. The latest XKDR PM2.5 observation in that extract is
-  2026-11-08 22:00 IST (33 days before cutoff); the longest in-history gap is
-  15 days. Recheck the source before any live use. Keep the 15-day gap, flagged
-  extremes, flat runs, and PM2.5 > PM10 records visible for eligibility
-  decisions; no values were silently removed in the audit.
-- **Interim export:** Notebook 03 saved
-  `data/interim/ashok_vihar_hourly_xkdr.parquet` with 76,863 hourly rows from
-  2018-02-01 08:00 to 2026-11-08 22:00 IST. PM2.5 is present in 73,419 hours
-  (95.5%) and PM10 in 74,005 hours (96.3%); missing hours remain missing.
-  Validate modeling eligibility and provenance before using it for evaluation.
+- **XKDR audit limits:** keep the 15-day in-history gap, flagged extremes,
+  flat runs, and PM2.5 > PM10 records visible for eligibility decisions.
+  They are documented in the XKDR section below and were not silently removed.
 
 OpenCity remains closed as a diagnostic. The completed OpenAQ/XKDR audit and
 source decision are recorded in
@@ -260,29 +248,40 @@ Starting rules in `config/settings.yaml` (measure before treating as final):
 
 ## XKDR (India Air Quality Database)
 
-- **Dataset:** India Air Quality Database, XKDR Forum:
+- **Dataset:** India Air Quality Database, XKDR Forum
   <https://airquality.xkdr.org/> and
   <https://github.com/xKDR/Air-Quality-Database>.
 - **License:** Creative Commons Attribution 4.0 (CC BY 4.0) for the data
   compilation.
 - **Attribution:** “India Air Quality Database, XKDR Forum”, with source data
   from the Central Pollution Control Board (CPCB) CAAQM network.
-- **Access:** API with a free key, kept in `.env`. Station `site_1420`, PM2.5,
-  and PM10.
-- **Refresh cadence:** Not stated by XKDR. The home page showed “last
-  published” 24 Nov 2026 when checked on 14 Dec 2026 (the page copy was
-  retrieved on 13 Dec).
+- **Access:** API with a free key, kept in `.env`. Station `site_1420`
+  (Ashok Vihar, Delhi - DPCC), with PM2.5 and PM10.
+- **Form of publication:** bulk compilation, monthly files plus an export
+  timestamp. XKDR does not state a refresh cadence.
+- **Frozen coverage:** Notebook 03 exported 76,863 hourly rows from
+  2018-02-01 08:00 to 2026-11-08 22:00 IST. PM2.5 is present in 73,419 hours
+  (95.5%) and PM10 in 74,005 hours (96.3%). Missing hours remain missing.
 - **Quality:** Published as received and not validated by XKDR. No gap filling,
   outlier removal, or calibration.
-- **Timestamps:** IST; CPCB readings sit on the hour. Whether a timestamp
-  marks the start or end of the hour is not documented, so each value is used
-  only from timestamp + 1 h.
+- **Timestamps:** IST and stamped at the start of the hour. Each value is used
+  only from stamp + 1 h because the measurement-period boundary is
+  undocumented.
+- **Historical audit:** at the 11 December 2026 audit cutoff, XKDR passed the
+  75% annual coverage gate in 7/7 complete years (2019–2025) for PM2.5 and
+  PM10. The longest in-history PM2.5 gap was 15 days.
 
-### Serving decision (proposed, 14 Dec 2026)
+### Role and live-feed status (19 Dec 2026)
 
-Tier 1 is retrospective only. A live job is an extension that needs a proven,
-recent XKDR feed or a bridge that has passed an agreement test. OpenAQ is not
-used for serving (Notebook 03 found it is not equivalent).
+- XKDR is the historical source for training, validation and evaluation only.
+  It is not a live feed.
+- The live feed is open and no source is selected. A source is accepted only
+  under D4 in [`docs/decision.md`](../docs/decision.md).
+- Tier 1 is retrospective over the frozen export, with development data through
+  2025-09-30 and winter 2025-26 held for one final test.
+- OpenAQ is not approved for serving. Its current PM2.5 and PM10 sensors
+  (12235002 and 12235001) failed the Notebook 03 agreement gate. It may be
+  tested only through an explicit OpenAQ-served backtest.
 
 ## Other source conventions
 
