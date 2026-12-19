@@ -2,10 +2,7 @@
 .env
 
 # data (never committed; scripts + data/README.md document how to fetch it)
-data/raw/*
-data/interim/*
-!data/raw/.gitkeep
-!data/interim/.gitkeep
+data/
 
 # python
 __pycache__/
