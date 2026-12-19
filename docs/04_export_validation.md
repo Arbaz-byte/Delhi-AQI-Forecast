@@ -35,10 +35,16 @@ updated validation code.
 - Keep the XKDR `site_1420` export as the sole historical station dataset.
   OpenAQ remains audit evidence and is not a serving source, gap-fill source,
   or substitute for XKDR.
+- Treat XKDR as historical-only under D1: it is not an approved live feed.
+- Keep the live feed open under D2. No live source is assumed by this export
+  or by the pipeline.
+- Treat Tier 1 as retrospective: train, validate and test on the frozen
+  2018-02-01 08:00–2026-11-08 22:00 export, with development data ending
+  2025-09-30 and winter 2025-26 held for the final test.
 - Preserve missing hours and flagged observations. Do not interpolate, drop
   values, or adjust the clock based on this validation.
-- Treat the dataset as retrospective. Live use requires a proven recent XKDR
-  feed or a bridge that passes a documented agreement test.
+- Do not infer a live feed from the retrospective export. A live source is
+  approved only after it passes D4.
 - Modeling eligibility and chronological evaluation remain open; the current
   training-row thresholds are provisional.
 

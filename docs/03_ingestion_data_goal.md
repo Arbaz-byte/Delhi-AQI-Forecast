@@ -4,13 +4,13 @@
 **Station:** Ashok Vihar, Delhi — DPCC / XKDR `site_1420`  
 **Sources:** OpenAQ and XKDR (India Air Quality Database)  
 **Audit cutoff:** 11 December 2026 23:00 IST  
-**Decision recorded:** 12 December 2026
+**Decision recorded:** 12 December 2026; live-use status superseded 19 December 2026
 **Status:** Audit, source selection, and XKDR-only interim export complete;
 modeling eligibility and evaluation splits are next.
 
 ## Goal
 
-This goal has been completed in `notebooks/03_ingestion_data.ipynb`. The decision is to use XKDR site `site_1420` as the sole station source for training and testing. OpenAQ remains audit evidence and must not be used for training, serving, or gap-filling.
+This goal has been completed in `notebooks/03_ingestion_data.ipynb`. XKDR site `site_1420` is the sole frozen historical source for training, validation and evaluation. Under D1–D2 it is not a live feed and no live source is selected. OpenAQ remains candidate audit evidence and must not be used for training, serving or gap-filling.
 
 Historical station data gathering, independent audits, source comparison, and source selection are complete. The notebook also exported the selected XKDR-only hourly interim dataset; modeling eligibility and chronological train/test splits remain pending.
 
@@ -90,7 +90,7 @@ IST. The audit and its limitations are recorded in the notebook.
 
 1. Validate the existing XKDR-only interim export and its provenance.
 2. Define leakage-safe eligibility and chronological train/test splits.
-3. Recheck XKDR freshness before any live deployment; the audited extract ended 33 days before cutoff.
+3. Leave live-source selection open. D4, recorded in `docs/decision.md`, is required before any source can be approved for live use.
 
 ## Offline tests
 

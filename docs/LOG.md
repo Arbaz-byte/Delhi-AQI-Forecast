@@ -98,4 +98,11 @@
 - **Test status:** `python -m pytest tests/test_validation.py -q` could not start because the sandbox denied the Python shim access to `/Users/arbazkhan/kael/.python-version`. No test-pass claim is made; use a configured interpreter to run the focused tests.
 - **Decided:** preserve the export and missingness without interpolation or silent row removal; treat it as retrospective only. XKDR remains the sole historical station source; OpenAQ is not used for serving or gap filling. Modeling eligibility and evaluation splits remain pending.
 - **Deferred:** do not work on `check_xkdr_station.py` or its test until 17 Dec 2026.
-- **Next:** run the focused validation tests in a usable environment, then check provenance and quantify training-row eligibility. Resume the station-checker task on 17 Dec.
+- **Next:** run the focused validation tests in a usable environment, then check provenance and quantify training-row eligibility. Resume the station-checker task on 17 Dec. The 19 December D1–D2 decisions supersede any live XKDR recheck.
+
+## 2026-12-19 (Sat)
+- **Did:** reconciled the Notebook 03 live-feed findings with the frozen XKDR export and recorded the current retrospective/live status.
+- **Found:** Notebook 03's live-sensor gate is no longer an XKDR approval: XKDR is historical-only, and no live source is selected. The only candidate with overlapping history is OpenAQ's current pair, sensors 12235002 (PM2.5) and 12235001 (PM10); it failed the gate with close shares 71.8% and 76.9% against 80%, correlations 0.996 and 0.995, and biases −0.20 and −0.08 µg/m³.
+- **Decided:** D1–D5 are recorded in `docs/decision.md`. XKDR remains the frozen historical source only. The live feed is open; a source must meet D4 before any pipeline assumption or serving use. Tier 1 is retrospective over 2018-02-01 08:00–2026-11-08 22:00, with development through 2025-09-30 and winter 2025-26 held for one final test. OpenAQ stays candidate-only pending an explicit OpenAQ-served backtest.
+- **Superseded:** Notebook 03 §10's live-refresh recommendations and §4's conclusion that XKDR's 33-day tail was a download-timing effect are replaced by D1, D2 and D5.
+- **Next:** implement the D3 chronological splits, retain source/provenance labels on every row, and leave live ingestion/source selection open until D4 is passed.

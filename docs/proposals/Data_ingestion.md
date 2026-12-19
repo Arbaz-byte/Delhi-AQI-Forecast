@@ -1,13 +1,14 @@
 # Decision Record: Dual-Source Historical Data Intake and Audit
 
 **Prepared:** 7 December 2026\
-**Decision recorded:** 12 December 2026\
+**Decision recorded:** 12 December 2026; superseded for live use on 19 December 2026\
 **Project:** Delhi AQI Forecast --- Ashok Vihar, Delhi\
 **Status:** Historical station-data gathering, independent source audit,
 cross-source comparison, and source selection are complete.
-**Decision:** Use XKDR (`site_1420`) as the only station source for training
-and testing. Keep OpenAQ as audit evidence; do not use it to train, serve,
-or fill XKDR gaps.
+**Decision:** Use XKDR (`site_1420`) as the only frozen historical source for
+training, validation and evaluation. XKDR is not a live feed. Keep OpenAQ as
+candidate audit evidence; do not use it to train, fill XKDR gaps or serve
+until it passes D4. See `docs/decision.md`.
 
 ## 1. Summary
 
@@ -619,8 +620,8 @@ The notebook has exported the selected hourly series. Before modeling:
     provenance/availability-time fields; do not merge OpenAQ or interpolate.
 2.  Establish leakage-safe training-row eligibility and chronological
     train/test splits, and quantify exclusions.
-3.  Recheck the latest XKDR data before any live use; the audited extract
-    ends 33 days before its analysis cutoff.
+3.  Keep live-source selection open. Do not recheck XKDR for live deployment;
+    the live acceptance gate is D4 in `docs/decision.md`.
 4.  Build reproducible rolling-origin baselines for the 24-, 48- and
     72-hour forecasting horizons.
 5.  Review baseline performance and data limitations before feature
@@ -632,9 +633,10 @@ Automated daily serving refresh remains outside this phase.
 
 ## Decision recorded 12 December 2026
 
-1. **Select XKDR `site_1420` as the only station source** for training and
-   testing. It passes the 75% annual coverage gate in 7/7 complete years for
-   both pollutants; OpenAQ passes in 1/7.
+1. **Select XKDR `site_1420` as the only frozen historical source** for
+   training, validation and evaluation. It passes the 75% annual coverage gate
+   in 7/7 complete years for both pollutants; OpenAQ passes in 1/7. XKDR is
+   not a live feed under the 19 December 2026 decisions.
 2. **Do not use OpenAQ** to train, serve, or fill missing XKDR hours. The
    overlap audit found the series close but not equivalent under the
    pre-set gate.
