@@ -25,7 +25,10 @@ hourly archive
   convention. Keep the documented `stamp + 1 h` availability rule.
 - The weather archive ends on 11 October 2026, leaving 671 export hours
   without weather. A wind-speed break after November 2024 is also visible;
-  do not use wind across that break until its source/model is investigated.
+  do not use wind across that break until it is investigated. The XKDR
+  on-site weather ingestion was implemented on 20 December 2026, but the
+  November 2024 comparison and ±1-hour solar-radiation clock check are still
+  pending.
 
 These are results recorded in the notebook, not a fresh execution of the
 updated validation code.

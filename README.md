@@ -32,9 +32,14 @@ fails (Diwali spikes, wind shifts, rare extremes).
    2025-26 is the final test. OpenAQ is not live-approved until D4 passes.
 3. **Completed 15 Dec 2026:** review the interim export-validation results and
    record the remaining timing, coverage, weather, and code-test limitations.
-4. **Next:** run the focused validation tests with an available interpreter,
-   verify provenance, then define leakage-safe eligibility and chronological
-   evaluation before integrating other approved inputs.
+4. **Implemented 20 Dec 2026:** added `src/aqi/ingest/xkdr_weather.py` and
+   offline coverage for `tests/test_xkdr_weather.py`. The module fetches
+   Ashok Vihar on-site weather (AT, RH, WS, WD, SR, BP and RF) in separate,
+   parameter-labelled yearly/XKDR files and manifests. It is not a live feed;
+   the November 2024 Open-Meteo comparison and clock check remain pending.
+5. **Next:** run the weather test suite with an available interpreter, complete
+   O1 against the XKDR station reference, then define leakage-safe eligibility
+   and chronological evaluation before integrating other approved inputs.
 
 The source audit and selection are documented in
 [`notebooks/03_ingestion_data.ipynb`](notebooks/03_ingestion_data.ipynb) and

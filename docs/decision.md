@@ -11,3 +11,13 @@
 | **D5** | **Superseded text in notebook 03:** §10 decisions 1 and 3 (use XKDR for the live refresh; confirm the 33-day tail was a download-timing effect) and the §4 conclusion that the delay was a property of when the copy was downloaded. This section replaces them. |
 
 The only candidate with overlapping history today is OpenAQ's current sensor pair (12235002 for PM2.5, 12235001 for PM10). It **failed** the notebook 03 gate (close share 71.8% and 76.9% against 80% needed; correlation 0.996 and 0.995; bias −0.20 and −0.08 µg/m³). It stays a candidate only through an OpenAQ-served backtest, not as an approved source.
+
+## Implementation note (20 Dec 2026)
+
+The Ashok Vihar XKDR station-weather fetcher is implemented in
+`src/aqi/ingest/xkdr_weather.py`, with offline coverage in
+`tests/test_xkdr_weather.py`. It fetches AT, RH, WS, WD, SR, BP and RF from
+`site_1420` and keeps source units, missing values and provenance. This
+implementation does not approve XKDR weather as live data or resolve O1:
+November 2024 must still be compared against Open-Meteo, and solar radiation
+must still be checked for the ±1-hour clock test.

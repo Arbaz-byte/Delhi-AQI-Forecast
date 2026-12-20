@@ -106,3 +106,10 @@
 - **Decided:** D1–D5 are recorded in `docs/decision.md`. XKDR remains the frozen historical source only. The live feed is open; a source must meet D4 before any pipeline assumption or serving use. Tier 1 is retrospective over 2018-02-01 08:00–2026-11-08 22:00, with development through 2025-09-30 and winter 2025-26 held for one final test. OpenAQ stays candidate-only pending an explicit OpenAQ-served backtest.
 - **Superseded:** Notebook 03 §10's live-refresh recommendations and §4's conclusion that XKDR's 33-day tail was a download-timing effect are replaced by D1, D2 and D5.
 - **Next:** implement the D3 chronological splits, retain source/provenance labels on every row, and leave live ingestion/source selection open until D4 is passed.
+
+## 2026-12-20 (Sun)
+- **Did:** added `src/aqi/ingest/xkdr_weather.py` for raw Ashok Vihar station weather and `tests/test_xkdr_weather.py` for offline ingestion coverage.
+- **Found:** the module requests AT, RH, WS, WD, SR, BP and RF for XKDR `site_1420`, preserves source units and values, derives collected-at UTC from naive IST timestamps, and writes separate yearly Parquet, metadata, and fetch manifests. It performs no filling, filtering, conversion, calibration or deduplication.
+- **Decided:** XKDR station weather is reference data for resolving the Open-Meteo November 2024 wind break and testing the ±1-hour clock with solar radiation. It is not a live feed and has not established a November 2024 or clock result.
+- **Test status:** `tests/test_xkdr_weather.py` is implemented with offline tests for request construction, response validation, units, missing parameters, manifests, range replacement, catalogue fallback and output metadata. Runtime verification was not possible because the current Python 3.15 interpreter has no `pytest` module.
+- **Next:** run the XKDR weather suite in an interpreter with pytest; compare November 2024 XKDR station weather with Open-Meteo; use solar radiation to check clock alignment; only then update O1/D6 and the weather audit.

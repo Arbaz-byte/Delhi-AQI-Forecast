@@ -1,6 +1,6 @@
 # How Weather Data Helps an AQI Machine Learning Project
 
-> **Project note (Delhi PM2.5).** Read this note together with `notebooks/01_weather_audit.ipynb`. Two warnings from that audit: (1) wind speed in the Open-Meteo archive has a **level shift at about 2024-11-06** (about −2.5 km/h, source unverified, open item O1), so wind statistics that mix the two periods are unsafe until O1 is resolved; (2) `visibility` is empty in the archive.
+> **Project note (Delhi PM2.5).** Read this note together with `notebooks/01_weather_audit.ipynb`. Two warnings from that audit: (1) wind speed in the Open-Meteo archive has a **level shift at about 2024-11-06** (about −2.5 km/h, source unverified, open item O1), so wind statistics that mix the two periods are unsafe until O1 is resolved; (2) `visibility` is empty in the archive. On 20 Dec 2026, the Ashok Vihar XKDR station-weather fetcher was implemented as an evidence source for resolving O1; no comparison result is recorded yet.
 
 Weather data is one of the most important input groups for AQI prediction because it controls how pollutants are **emitted, transported, diluted, transformed, and removed** from the atmosphere. Weather does not usually tell you where pollution comes from, but it strongly controls what happens to pollution after it is emitted. This makes weather essential for predicting both **average AQI levels** and **short-term pollution spikes**.
 
@@ -198,7 +198,8 @@ In short:
 | Variable | Source | Status |
 |---|---|---|
 | temperature_2m, relative_humidity_2m, rain, wind_speed_10m, wind_direction_10m, surface_pressure | Open-Meteo archive, 2003 to Oct 2026 | ingested and audited |
-| AT, RH, WS (m/s), WD, RF, SR, BP | on-site CPCB station, OpenCity 2024–25 files | to be audited; check units per file |
+| AT, RH, WS, WD, RF, SR, BP | XKDR on-site CPCB station weather at `site_1420` | fetch module implemented 20 Dec 2026; units and November 2024 comparison pending |
+| AT, RH, WS (m/s), WD, RF, SR, BP | on-site CPCB station, OpenCity 2024–25 files | diagnostic source only; not part of the XKDR weather ingestion |
 | boundary_layer_height, dew point, cloud cover, shortwave radiation | Open-Meteo (archive or forecast) | availability **unchecked** (open item O2) |
 | ventilation coefficient (wind × boundary-layer height) | derived | blocked until boundary-layer height is available; 10 m wind only approximates the layer-mean wind |
 | archived weather forecasts | Open-Meteo historical-forecast / Single Runs archives | check availability and lead-time semantics first (open item O3) |

@@ -8,6 +8,7 @@ audited.
 |---|---|---|---|---|
 | CPCB station readings (via OpenAQ and XKDR) | Ashok Vihar PM2.5 and PM10 | XKDR API for frozen history; OpenAQ retained for audit | YES | XKDR `site_1420` is historical-only. No live source is selected; OpenAQ is candidate-only and is not live-approved. See `docs/decision.md` and the XKDR section below. |
 | Weather (Open-Meteo Archive API) | Hourly temperature, humidity, wind, rain, and pressure | Open-Meteo Archive API | YES | Ingested and audited (see below) |
+| On-site station weather (XKDR/CPCB) | AT, RH, WS, WD, SR, BP and RF for `site_1420` | XKDR API | YES | Fetch implementation and offline tests added 20 Dec 2026; November 2024 audit remains pending |
 | NASA FIRMS | Active-fire detections (Punjab/Haryana box) | Free MAP_KEY | no | not started |
 
 The optional latest-snapshot client for data.gov.in is
@@ -79,7 +80,7 @@ on their terms page before publishing).
 
 | ID | Item |
 |---|---|
-| O1 | Re-fetch with a pinned reanalysis model and check whether the Nov-2024 wind shift disappears. The planned final test season (autumn–winter 2025–26) lies entirely after the break. |
+| O1 | Compare November 2024 Open-Meteo wind with XKDR on-site weather and use XKDR solar radiation for a ±1-hour clock check. The fetch implementation is available; the comparison is pending. The planned final test season (autumn–winter 2025–26) lies entirely after the break. |
 | O2 | Check whether `boundary_layer_height` and dew point can be requested from the archive. |
 | O3 | Check Open-Meteo's historical-forecast and Single Runs archives and their lead-time semantics before deciding whether weather forecast snapshots are needed. Forward-log CAMS PM2.5 forecasts because the archive reaches only about 92 days back. |
 | O4 | Re-run the audit notebook after O1 and update D6. |
@@ -282,6 +283,33 @@ Starting rules in `config/settings.yaml` (measure before treating as final):
 - OpenAQ is not approved for serving. Its current PM2.5 and PM10 sensors
   (12235002 and 12235001) failed the Notebook 03 agreement gate. It may be
   tested only through an explicit OpenAQ-served backtest.
+
+## XKDR station weather (20 Dec 2026)
+
+- **Implementation:** `src/aqi/ingest/xkdr_weather.py`
+- **Station:** Ashok Vihar CPCB `site_1420`
+- **Parameters:** `AT`, `RH`, `WS`, `WD`, `SR`, `BP`, and `RF`
+- **Default range:** 2018-01-01 through 2026-11-08, matching the end of the
+  frozen PM2.5/PM10 export.
+- **Handling:** raw yearly Parquet and metadata sidecars, yearly/monthly fetch
+  manifests, parameter catalogue, source units, IST timestamps, and UTC
+  derivation. Values are not converted, filled, filtered, calibrated or
+  deduplicated.
+- **Timestamp note:** naive source timestamps are interpreted as IST and
+  stamped at the start of the hour. No availability shift is applied by the
+  ingestion module.
+- **Role:** reference evidence for an Open-Meteo/O1 comparison and a ±1-hour
+  solar-radiation clock check. It is not a live weather feed.
+- **Outputs:** separate station-weather data and manifests under the XKDR
+  weather output root, not the PM2.5/PM10 XKDR directory.
+- **Offline tests:** `tests/test_xkdr_weather.py` covers request parameters,
+  station/source validation, schema and truncation failures, timestamp/unit
+  preservation, mixed units, missing parameters, monthly/failed manifests,
+  narrow/wide-range rules, metadata, catalogue fallback, and skip/force
+  behavior. It makes no network calls and does not require a real API key.
+- **Test status:** the 20 Dec documentation update records the suite as
+  implemented, not passed in this environment. The `pytest` module was not
+  available to the current Python 3.15 interpreter.
 
 ## Other source conventions
 
