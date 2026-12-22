@@ -18,6 +18,34 @@ The Ashok Vihar XKDR station-weather fetcher is implemented in
 `src/aqi/ingest/xkdr_weather.py`, with offline coverage in
 `tests/test_xkdr_weather.py`. It fetches AT, RH, WS, WD, SR, BP and RF from
 `site_1420` and keeps source units, missing values and provenance. This
-implementation does not approve XKDR weather as live data or resolve O1:
-November 2024 must still be compared against Open-Meteo, and solar radiation
-must still be checked for the ±1-hour clock test.
+implementation does not approve XKDR weather as live data. At the time it was
+added, the November 2024 comparison and solar-radiation clock check were
+pending; Notebook 05's results are recorded below.
+
+## Notebook 05 findings (22 Dec 2026)
+
+The analysis helpers for the station-weather audit are in
+`src/aqi/station_weather.py`, with 21 focused tests in
+`tests/test_station_weather.py` (all passing). Notebook 05's solar-radiation
+check supports the documented IST, start-of-hour timestamps (median clear-day
+offset +2.1 minutes). It also finds the pressure values are hPa-like despite
+the mmHg label (median station/Open-Meteo ratio 1.000), and lag-zero anomaly
+correlations of 0.579 for temperature, 0.683 for humidity, 0.068 for wind
+speed, and 0.084 for pressure.
+
+Notebook 05 §7 returns O1 outcome A: Open-Meteo wind drops 2.55 km/h
+(-0.82 SD), while the station changes +0.38 km/h (+0.06 SD). The station's
+wind record is too weak and unstable to identify the cause. O1 therefore
+remains open; this does not change the station-weather role as audit reference
+only, nor does it change the frozen PM export.
+
+Other station measurements are also weak references: pressure values are
+hPa-like but show implausible/stuck runs; station rainfall totals are 11–38%
+of Open-Meteo totals (daily correlation 0.298); and wind direction differs by
+a median 86–89 degrees. Notebook 05 §6.2's before/after agreement results
+remain to be reviewed.
+
+Following §8.4, the next task is scheduled for 24 Dec: fetch Open-Meteo with
+an explicit `models=` selection into a new location and rerun sections 5–7
+against the existing station data, then review §6.2 and revisit observations
+3 and 6. No Open-Meteo or `data/` files were changed on 22 Dec.
