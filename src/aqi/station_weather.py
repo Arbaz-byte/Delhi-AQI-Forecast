@@ -15,10 +15,15 @@ import pandas as pd
 
 PARAMETERS = ["AT", "RH", "WS", "WD", "SR", "BP", "RF"]
 MS_TO_KMH = 3.6
-MMHG_TO_HPA = 1.33322387415
+PARAMETER_LABELS = {
+    "AT": "Temperature (AT)", "RH": "Humidity (RH)", "WS": "Wind speed (WS)", "WD": "Wind direction (WD)",
+    "SR": "Solar radiation (SR)", "BP": "Pressure (BP)", "RF": "Rainfall (RF)",
+}
 STATION_LON = 77.181665          # site_1420 (XKDR station list)
 STD_MERIDIAN = 82.5              # India Standard Time
-SENTINELS = (-99999, -9999, -999, -99, 99, 999, 9999, 99999)
+# Codes that cannot be real readings for any of the seven parameters. 99 and 999 are left out on
+# purpose: they are ordinary values for humidity, direction, radiation and pressure.
+SENTINELS = (-99999, -9999, -999, -99, 9999, 99999)
 
 SEASONS = {12: "Winter (Dec-Feb)", 1: "Winter (Dec-Feb)", 2: "Winter (Dec-Feb)",
            3: "Pre-monsoon (Mar-Jun)", 4: "Pre-monsoon (Mar-Jun)", 5: "Pre-monsoon (Mar-Jun)",
@@ -34,6 +39,17 @@ CLOCK_HYPOTHESES = {
     "UTC labelled as IST, start of hour": -330,
     "UTC labelled as IST, end of hour": -270,
 }
+
+
+def named(table: pd.DataFrame) -> pd.DataFrame:
+    """Copy of ``table`` with parameter codes (AT, BP, ...) replaced by readable names in the columns,
+    the index and any ``parameter`` column. Anything that is not a code is left alone."""
+    out = table.copy()
+    out.columns = out.columns.map(lambda c: PARAMETER_LABELS.get(c, c))
+    out.index = out.index.map(lambda c: PARAMETER_LABELS.get(c, c))
+    if "parameter" in out.columns:
+        out["parameter"] = out["parameter"].map(lambda c: PARAMETER_LABELS.get(c, c))
+    return out
 
 
 def season_of(index: pd.DatetimeIndex) -> pd.Series:
@@ -94,23 +110,29 @@ def units_table(long: pd.DataFrame) -> pd.DataFrame:
 
 
 def to_comparison_units(wide: pd.DataFrame) -> pd.DataFrame:
-    """Copy with wind speed in km/h (``ws_kmh``) and pressure in hPa (``bp_hpa``), as Open-Meteo reports them."""
+    """Copy with wind speed in km/h (``wind_speed_kmh``), as Open-Meteo reports it.
+
+    Pressure is NOT converted: the station labels it mmHg but its values (median near 982) behave like
+    hPa, so a conversion would be wrong. Compare it as stored and check the scale explicitly.
+    """
     out = wide.copy()
-    out["ws_kmh"] = out["WS"] * MS_TO_KMH
-    out["bp_hpa"] = out["BP"] * MMHG_TO_HPA
+    out["wind_speed_kmh"] = out["WS"] * MS_TO_KMH
     return out
 
 
 # --------------------------------------------------------------------------- integrity
 def range_violations(wide: pd.DataFrame, ranges: dict[str, tuple]) -> pd.DataFrame:
-    """Hours outside broad review ranges, plus common sentinel codes. Review, never clip."""
+    """Hours outside broad review ranges, plus impossible sentinel codes. Review, never clip."""
     rows = []
     for p, (lo, hi) in ranges.items():
         s = wide[p].dropna()
+        hit = s[s.isin(SENTINELS)]
         rows.append({"parameter": p, "review_low": lo, "review_high": hi,
                      "below": int((s < lo).sum()) if lo is not None else 0,
                      "above": int((s > hi).sum()) if hi is not None else 0,
-                     "sentinel_codes": int(s.isin(SENTINELS).sum())})
+                     "share_inside_range_pct": float(100 * s.between(lo, hi).mean()) if len(s) else np.nan,
+                     "sentinel_hours": len(hit),
+                     "sentinel_codes_found": ", ".join(str(int(v)) for v in sorted(hit.unique()))})
     return pd.DataFrame(rows)
 
 
@@ -295,6 +317,12 @@ def lag_correlation(station: pd.Series, meteo: pd.Series, lags=range(-3, 4)) -> 
     """
     a, b = hourly_anomaly(station), hourly_anomaly(meteo)
     return pd.Series({lag: a.corr(b.shift(-lag)) for lag in lags}, name="correlation").rename_axis("lag_h")
+
+
+def best_lags(correlations: pd.DataFrame, tolerance: float = 0.001) -> dict:
+    """Per column, every lag whose correlation is within ``tolerance`` of the highest (ties are reported, not hidden)."""
+    return {c: [int(l) for l in correlations.index[correlations[c] >= correlations[c].max() - tolerance]]
+            for c in correlations.columns}
 
 
 # --------------------------------------------------------------------------- comparison with Open-Meteo

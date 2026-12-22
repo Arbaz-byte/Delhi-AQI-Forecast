@@ -34,11 +34,23 @@ def test_to_wide_collapses_identical_duplicates_and_rejects_conflicts():
         sw.to_wide(pd.concat([long, bad], ignore_index=True))
 
 
-def test_units_conversion_does_not_touch_source():
-    w = pd.DataFrame({"WS": [1.0], "BP": [750.0]})
+def test_units_conversion_only_wind_and_does_not_touch_source():
+    w = pd.DataFrame({"WS": [1.0], "BP": [982.0]})
     c = sw.to_comparison_units(w)
-    assert c["ws_kmh"][0] == pytest.approx(3.6) and c["bp_hpa"][0] == pytest.approx(999.9, abs=0.1)
+    assert c["wind_speed_kmh"][0] == pytest.approx(3.6) and c["BP"][0] == 982.0
     assert list(w.columns) == ["WS", "BP"]
+
+
+def test_named_renames_columns_index_and_parameter_column():
+    t = pd.DataFrame({"AT": [1], "year": [2020]}).set_index("year")
+    assert list(sw.named(t).columns) == ["Temperature (AT)"]
+    assert list(sw.named(pd.DataFrame({"x": [1, 2]}, index=["BP", "zzz"])).index) == ["Pressure (BP)", "zzz"]
+    assert sw.named(pd.DataFrame({"parameter": ["RF", "q"]}))["parameter"].tolist() == ["Rainfall (RF)", "q"]
+
+
+def test_best_lags_reports_ties():
+    c = pd.DataFrame({"a": [0.5, 0.58, 0.58, 0.57], "b": [0.1, 0.2, 0.1, 0.1]}, index=[-1, 0, 1, 2])
+    assert sw.best_lags(c) == {"a": [0, 1], "b": [0]}
 
 
 def test_gap_runs_and_identical_runs():
@@ -66,7 +78,13 @@ def test_coverage_and_winter_partial_flag():
 def test_range_violations_counts_sentinel():
     w = pd.DataFrame({"RH": [50, 120, -99999.0, 30]})
     r = sw.range_violations(w, {"RH": (0, 100)}).iloc[0]
-    assert r.above == 1 and r.below == 1 and r.sentinel_codes == 1
+    assert r.above == 1 and r.below == 1 and r.sentinel_hours == 1 and r.sentinel_codes_found == "-99999"
+
+
+def test_ordinary_values_99_and_999_are_not_sentinels():
+    w = pd.DataFrame({"RH": [99.0, 99.0, 50.0], "BP": [999.0, 982.0, 981.0]})
+    r = sw.range_violations(w, {"RH": (0, 100), "BP": (900, 1100)})
+    assert (r.sentinel_hours == 0).all()
 
 
 def _wind(step=0.0, years=("2022-01-01", "2026-06-30"), seed=0):
