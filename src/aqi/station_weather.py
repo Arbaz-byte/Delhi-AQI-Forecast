@@ -21,9 +21,9 @@ STD_MERIDIAN = 82.5              # India Standard Time
 SENTINELS = (-99999, -9999, -999, -99, 99, 999, 9999, 99999)
 
 SEASONS = {12: "Winter (Dec-Feb)", 1: "Winter (Dec-Feb)", 2: "Winter (Dec-Feb)",
-        3: "Pre-monsoon (Mar-Jun)", 4: "Pre-monsoon (Mar-Jun)", 5: "Pre-monsoon (Mar-Jun)",
-        6: "Pre-monsoon (Mar-Jun)", 7: "Monsoon (Jul-Sep)", 8: "Monsoon (Jul-Sep)",
-        9: "Monsoon (Jul-Sep)", 10: "Post-monsoon (Oct-Nov)", 11: "Post-monsoon (Oct-Nov)"}
+           3: "Pre-monsoon (Mar-Jun)", 4: "Pre-monsoon (Mar-Jun)", 5: "Pre-monsoon (Mar-Jun)",
+           6: "Pre-monsoon (Mar-Jun)", 7: "Monsoon (Jul-Sep)", 8: "Monsoon (Jul-Sep)",
+           9: "Monsoon (Jul-Sep)", 10: "Post-monsoon (Oct-Nov)", 11: "Post-monsoon (Oct-Nov)"}
 SEASON_ORDER = ["Winter (Dec-Feb)", "Pre-monsoon (Mar-Jun)", "Monsoon (Jul-Sep)", "Post-monsoon (Oct-Nov)"]
 
 # Where each clock hypothesis puts the centre of the solar-radiation curve, in minutes
@@ -239,7 +239,7 @@ def classify_o1(station_step_sd: float, meteo_step_sd: float, present: float = 0
 # --------------------------------------------------------------------------- clock check from solar radiation
 def solar_noon_minutes(dates: pd.DatetimeIndex, lon: float = STATION_LON, std_meridian: float = STD_MERIDIAN) -> pd.Series:
     """Clock time of solar noon in minutes after midnight, for each date (equation-of-time approximation)."""
-    n = dates.day_of_year.to_numpy()
+    n = dates.dayofyear.to_numpy()
     b = 2 * np.pi * (n - 81) / 365.0
     eot = 9.87 * np.sin(2 * b) - 7.53 * np.cos(b) - 1.5 * np.sin(b)
     return pd.Series(720 + 4 * (std_meridian - lon) - eot, index=dates)
