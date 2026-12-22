@@ -261,7 +261,7 @@ def classify_o1(station_step_sd: float, meteo_step_sd: float, present: float = 0
 # --------------------------------------------------------------------------- clock check from solar radiation
 def solar_noon_minutes(dates: pd.DatetimeIndex, lon: float = STATION_LON, std_meridian: float = STD_MERIDIAN) -> pd.Series:
     """Clock time of solar noon in minutes after midnight, for each date (equation-of-time approximation)."""
-    n = dates.dayofyear.to_numpy()
+    n = dates.day_of_year.to_numpy()
     b = 2 * np.pi * (n - 81) / 365.0
     eot = 9.87 * np.sin(2 * b) - 7.53 * np.cos(b) - 1.5 * np.sin(b)
     return pd.Series(720 + 4 * (std_meridian - lon) - eot, index=dates)
