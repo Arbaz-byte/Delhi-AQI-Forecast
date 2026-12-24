@@ -261,7 +261,7 @@ def classify_o1(station_step_sd: float, meteo_step_sd: float, present: float = 0
 # --------------------------------------------------------------------------- clock check from solar radiation
 def solar_noon_minutes(dates: pd.DatetimeIndex, lon: float = STATION_LON, std_meridian: float = STD_MERIDIAN) -> pd.Series:
     """Clock time of solar noon in minutes after midnight, for each date (equation-of-time approximation)."""
-    n = dates.day_of_year.to_numpy()
+    n = dates.dayofyear.to_numpy()
     b = 2 * np.pi * (n - 81) / 365.0
     eot = 9.87 * np.sin(2 * b) - 7.53 * np.cos(b) - 1.5 * np.sin(b)
     return pd.Series(720 + 4 * (std_meridian - lon) - eot, index=dates)
@@ -370,3 +370,48 @@ def night_day_check(sr: pd.Series, night: tuple[int, int] = (21, 4), threshold: 
     n, m = sr[is_night].dropna(), sr[midday].dropna()
     return {"night_hours": len(n), "night_above_threshold_pct": 100 * (n > threshold).mean() if len(n) else np.nan,
             "midday_hours": len(m), "midday_zero_or_less_pct": 100 * (m <= 0).mean() if len(m) else np.nan}
+
+
+# --------------------------------------------------------------------------- Open-Meteo model re-fetch (O1 follow-up)
+def share_identical_by_year(series_a: pd.Series, series_b: pd.Series, tolerance: float = 0.05) -> pd.DataFrame:
+    """Per calendar year: hours where both series have a value, and the share of those within ``tolerance``.
+
+    A share near 100% means the two series come from the same model; a share near 0% means different models.
+    """
+    both = pd.concat({"a": series_a, "b": series_b}, axis=1, sort=True).dropna()
+    same = (both["a"] - both["b"]).abs() <= tolerance
+    out = pd.DataFrame({"hours": same.groupby(both.index.year).size(),
+                        "identical_share_pct": 100 * same.groupby(both.index.year).mean()})
+    return out.rename_axis("year")
+
+
+def classify_model_refetch(default_step_sd: float, model_step_sd: dict, present: float = 0.5, absent: float = 0.25) -> tuple[str, str, list]:
+    """Pre-stated rule for the explicit-model re-fetch. Returns (outcome, explanation, models_without_step).
+
+    M1: default shows the step, at least one single-model series does not: the default blend switched models.
+    M2: default and every single-model series show the step in the same direction: the step is in the underlying
+        Open-Meteo data, not an artefact of the blend.
+    M3: anything else (mixed or in-between): inconclusive.
+    N : the default itself does not show the step (the premise of the test fails).
+    """
+    if abs(default_step_sd) < present:
+        return "N", "The default series does not show the step at the pre-stated size, so the test has nothing to explain.", []
+    clean = [m for m, v in model_step_sd.items() if abs(v) < absent]
+    stepped = [m for m, v in model_step_sd.items() if abs(v) >= present and np.sign(v) == np.sign(default_step_sd)]
+    if clean:
+        return "M1", ("The default series steps but at least one explicit-model series does not: the default blend changed "
+                      "models around the break. Use a single explicit model."), clean
+    if model_step_sd and len(stepped) == len(model_step_sd):
+        return "M2", ("Every explicit-model series shows the same step: it is in the underlying Open-Meteo data, not caused by the "
+                      "default blend. The station cannot verify it, so wind speed stays under caution."), []
+    return "M3", "Mixed or in-between results under the pre-stated thresholds: inconclusive.", []
+
+
+def select_weather_model(candidates: pd.DataFrame, step_absent_sd: float = 0.25) -> str | None:
+    """Pick one model from a table with columns ``missing_hours``, ``wind_step_sd`` and ``station_corr``.
+
+    Kept: no missing hours and |wind step| below ``step_absent_sd``. Among those, the highest ``station_corr``.
+    Returns None when nothing qualifies.
+    """
+    ok = candidates[(candidates["missing_hours"] == 0) & (candidates["wind_step_sd"].abs() < step_absent_sd)]
+    return None if ok.empty else str(ok["station_corr"].idxmax())

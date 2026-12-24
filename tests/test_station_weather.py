@@ -161,3 +161,25 @@ def test_night_day_check():
     assert r["night_above_threshold_pct"] == 0 and r["midday_zero_or_less_pct"] == 0
     r2 = sw.night_day_check(_solar(-330))
     assert r2["night_above_threshold_pct"] > 0
+
+
+def test_share_identical_by_year():
+    idx = hourly("2023-12-31 20:00", "2024-01-01 03:00")
+    a = pd.Series(1.0, index=idx)
+    b = a.copy(); b[b.index.year == 2024] += 1
+    r = sw.share_identical_by_year(a, b)
+    assert r.loc[2023, "identical_share_pct"] == 100 and r.loc[2024, "identical_share_pct"] == 0
+
+
+def test_classify_model_refetch_branches():
+    assert sw.classify_model_refetch(-0.8, {"era5": -0.05, "ifs": -0.9})[:3:2] == ("M1", ["era5"])
+    assert sw.classify_model_refetch(-0.8, {"era5": -0.7, "ifs": -0.9})[0] == "M2"
+    assert sw.classify_model_refetch(-0.8, {"era5": -0.4, "ifs": -0.9})[0] == "M3"
+    assert sw.classify_model_refetch(-0.1, {"era5": -0.7})[0] == "N"
+    assert sw.classify_model_refetch(-0.8, {"era5": 0.7})[0] == "M3"   # opposite direction is not the same step
+
+
+def test_select_weather_model():
+    t = pd.DataFrame({"missing_hours": [0, 0, 5], "wind_step_sd": [0.05, 0.9, 0.0], "station_corr": [0.5, 0.9, 0.99]}, index=["a", "b", "c"])
+    assert sw.select_weather_model(t) == "a"
+    assert sw.select_weather_model(t.assign(wind_step_sd=0.9)) is None
